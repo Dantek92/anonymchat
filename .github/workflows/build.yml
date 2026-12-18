@@ -115,4 +115,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" files/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "AnonymChat $GITHUB_REF_NAME" \
-            --notes "Versione $GITHUB_REF_NAME per Android, Windows, Mac e Linux (x64, ARM64 e ARMv7 per Raspberry Pi). Le build non hanno firma digitale: vedi il README per aprirle."
+            --notes "Versione $GITHUB_REF_NAME per Android, Windows, Mac e Linux (x64 e ARM64, anche per Raspberry Pi con sistema a 64 bit). Le build non hanno firma digitale: vedi il README per aprirle."

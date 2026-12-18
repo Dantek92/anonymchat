@@ -17,7 +17,7 @@
     "dist": "npm run vendor && electron-builder --win portable zip --x64",
     "dist:win": "npm run vendor && electron-builder --win portable zip --x64",
     "dist:mac": "npm run vendor && electron-builder --mac dmg zip --x64 --arm64",
-    "dist:linux": "npm run vendor && electron-builder --linux AppImage deb --x64 --arm64 --armv7l"
+    "dist:linux": "npm run vendor && electron-builder --linux AppImage deb --x64 --arm64"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
