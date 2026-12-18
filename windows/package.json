@@ -1,0 +1,43 @@
+{
+  "name": "anonymchat-windows",
+  "productName": "AnonymChat",
+  "version": "0.1.0",
+  "description": "Chat privata end-to-end con invito QR",
+  "author": "AnonymChat",
+  "private": true,
+  "type": "module",
+  "main": "src/main.mjs",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "start": "npm run vendor && electron .",
+    "test": "node --test test/*.test.mjs",
+    "dist": "npm run vendor && electron-builder --win portable zip --x64"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@zxing/browser": "0.2.1",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "qrcode": "1.5.4"
+  },
+  "build": {
+    "appId": "it.anonymchat.windows",
+    "productName": "AnonymChat",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": ["src/**/*", "renderer/**/*", "package.json", "README.md"],
+    "win": {
+      "target": ["portable", "zip"],
+      "icon": "renderer/assets/anonymchat_hood.png",
+      "signExecutable": false,
+      "artifactName": "AnonymChat-${version}-Windows-${arch}.${ext}"
+    },
+    "portable": {
+      "useZip": true,
+      "requestExecutionLevel": "user"
+    }
+  }
+}

@@ -1,0 +1,189 @@
+import https from 'node:https';
+import { decodeBase64url, normalizeEndpoint } from './invitation.mjs';
+
+const MAX_PAYLOAD_LENGTH = 8192;
+const MAX_POLL_BYTES = 600 * 1024;
+
+export class RelayHttpError extends Error {
+  constructor(status) {
+    super(`Il relay ha risposto con stato HTTP ${status}.`);
+    this.name = 'RelayHttpError';
+    this.status = status;
+  }
+}
+
+export class RelayProtocolError extends Error {
+  constructor() {
+    super('Risposta del relay non valida.');
+    this.name = 'RelayProtocolError';
+  }
+}
+
+function hasExactKeys(value, keys) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function request(method, url, body, signal, poll = false) {
+  return new Promise((resolve, reject) => {
+    const bytes = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8');
+    const headers = { Accept: 'application/json', 'Accept-Encoding': 'identity' };
+    if (url.token) headers.Authorization = `Bearer ${url.token}`;
+    if (bytes) {
+      headers['Content-Type'] = 'application/json; charset=utf-8';
+      headers['Content-Length'] = bytes.length;
+    }
+
+    let response;
+    let completed = false;
+    let timer;
+    const outgoing = https.request(url.address, {
+      method,
+      headers,
+      signal,
+      maxHeaderSize: 4096,
+      minVersion: 'TLSv1.2',
+    });
+
+    function finish(error, value) {
+      if (completed) return;
+      completed = true;
+      clearTimeout(timer);
+      if (error) {
+        outgoing.destroy();
+        response?.destroy();
+        reject(error);
+      } else {
+        resolve(value);
+      }
+    }
+
+    outgoing.once('error', (error) => finish(error));
+    outgoing.once('response', (incoming) => {
+      response = incoming;
+      incoming.once('error', (error) => finish(error));
+      incoming.once('aborted', () => {
+        const error = new Error('Risposta del relay interrotta.');
+        error.code = 'ECONNRESET';
+        finish(error);
+      });
+
+      const status = incoming.statusCode;
+      if (status !== 200 && !(method === 'POST' && url.create && status === 201)) {
+        finish(new RelayHttpError(status));
+        return;
+      }
+      const contentType = incoming.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
+      const limit = poll ? MAX_POLL_BYTES : 4096;
+      if (contentType !== 'application/json' || incoming.headers['content-encoding']
+        || Number(incoming.headers['content-length']) > limit) {
+        finish(new RelayProtocolError());
+        return;
+      }
+
+      const chunks = [];
+      let received = 0;
+      incoming.on('data', (chunk) => {
+        received += chunk.length;
+        if (received > limit) {
+          finish(new RelayProtocolError());
+          return;
+        }
+        chunks.push(chunk);
+      });
+      incoming.once('end', () => {
+        if (completed) return;
+        try {
+          const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+          finish(undefined, JSON.parse(text));
+        } catch {
+          finish(new RelayProtocolError());
+        }
+      });
+    });
+
+    timer = setTimeout(() => {
+      const error = new Error('Il relay non ha risposto in tempo.');
+      error.name = 'TimeoutError';
+      error.code = 'ETIMEDOUT';
+      finish(error);
+    }, poll ? 30_000 : 8000);
+    timer.unref();
+    outgoing.end(bytes);
+  });
+}
+
+export class RelayClient {
+  #roomsUrl;
+  #roomUrl;
+  #room;
+  #token;
+
+  constructor(endpoint, room, token) {
+    decodeBase64url(room, 16);
+    decodeBase64url(token, 32);
+    this.#roomsUrl = `${normalizeEndpoint(endpoint)}/v1/rooms`;
+    this.#roomUrl = `${this.#roomsUrl}/${room}`;
+    this.#room = room;
+    this.#token = token;
+  }
+
+  async create(guestToken, signal) {
+    decodeBase64url(guestToken, 32);
+    if (guestToken === this.#token) throw new TypeError('Credenziali della stanza non valide.');
+    await this.#mutate('POST', {
+      address: this.#roomsUrl,
+      create: true,
+    }, { room: this.#room, creatorToken: this.#token, guestToken }, signal);
+  }
+
+  async join(signal) {
+    await this.#mutate('POST', this.#address('/join'), {}, signal);
+  }
+
+  async post(id, payload, signal) {
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{12,64}$/.test(id)
+      || typeof payload !== 'string' || payload.length > MAX_PAYLOAD_LENGTH) {
+      throw new TypeError('Pacchetto non valido.');
+    }
+    decodeBase64url(payload);
+    await this.#mutate('POST', this.#address('/messages'), { id, payload }, signal);
+  }
+
+  async poll(after, signal) {
+    if (!Number.isSafeInteger(after) || after < 0) throw new TypeError('Cursore non valido.');
+    const result = await request('GET', this.#address(`/messages?after=${after}`), undefined, signal, true);
+    if (!hasExactKeys(result, ['messages']) || !Array.isArray(result.messages) || result.messages.length > 64) {
+      throw new RelayProtocolError();
+    }
+    let previous = after;
+    return result.messages.map((message) => {
+      if (!hasExactKeys(message, ['seq', 'payload']) || !Number.isSafeInteger(message.seq)
+        || message.seq <= previous || typeof message.payload !== 'string'
+        || message.payload.length > MAX_PAYLOAD_LENGTH) {
+        throw new RelayProtocolError();
+      }
+      let bytes;
+      try {
+        bytes = decodeBase64url(message.payload);
+      } catch {
+        throw new RelayProtocolError();
+      }
+      previous = message.seq;
+      return { sequence: message.seq, bytes };
+    });
+  }
+
+  async close(signal) {
+    await this.#mutate('DELETE', this.#address(''), undefined, signal);
+  }
+
+  #address(path) {
+    return { address: `${this.#roomUrl}${path}`, token: this.#token };
+  }
+
+  async #mutate(method, url, body, signal) {
+    const result = await request(method, url, body, signal);
+    if (!hasExactKeys(result, ['ok']) || result.ok !== true) throw new RelayProtocolError();
+  }
+}

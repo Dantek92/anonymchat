@@ -1,0 +1,13 @@
+.gradle/
+.idea/
+.kotlin/
+.local-tools/
+**/build/
+local.properties
+*.iml
+*.jks
+*.keystore
+node_modules/
+windows/dist/
+windows/renderer/vendor/
+windows/test-output/

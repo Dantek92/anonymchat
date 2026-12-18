@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>AnonymChat</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="vendor/qrcode.js" defer></script>
+    <script src="vendor/zxing.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body data-phase="home">
+    <main id="app">
+      <section id="home" class="screen home-screen" aria-labelledby="home-title">
+        <div class="home-content">
+          <img class="hero-hood" src="assets/anonymchat_hood.png" alt="" draggable="false">
+          <h1 id="home-title" class="wordmark">Anonym<span>Chat</span></h1>
+          <p class="home-subtitle">Chat sicura istantanea</p>
+          <img class="hero-streaks" src="assets/anonymchat_streaks.png" alt="" draggable="false">
+          <div class="home-actions">
+            <button id="create-button" class="button button-primary" type="button">
+              <span class="icon icon-mask" aria-hidden="true"></span>
+              Crea invito QR
+            </button>
+            <div class="divider" aria-hidden="true"><span>oppure</span></div>
+            <button id="scan-button" class="button button-outline" type="button">
+              <span class="icon icon-qr" aria-hidden="true"><i></i><i></i><i></i></span>
+              Scansiona il QR
+            </button>
+          </div>
+          <div class="home-assurance">
+            <span class="icon icon-lock" aria-hidden="true"></span>
+            <p>Nessuna registrazione<br><span>Cifratura end-to-end</span></p>
+          </div>
+          <p id="home-status" class="status home-status" role="status" hidden></p>
+        </div>
+      </section>
+
+      <section id="pairing" class="screen pairing-screen" aria-labelledby="pairing-title" hidden>
+        <div class="pairing-content">
+          <div class="compact-brand" aria-label="AnonymChat">
+            <img src="assets/anonymchat_hood.png" alt="" draggable="false">
+            <span class="wordmark">Anonym<span>Chat</span></span>
+          </div>
+          <h1 id="pairing-title" tabindex="-1">Connessione in corso</h1>
+          <p id="pairing-description" class="muted">Preparazione della chat privata…</p>
+          <div id="qr-panel" class="qr-panel" hidden>
+            <div class="qr-frame">
+              <canvas id="invite-canvas" role="img" aria-label="Codice QR dell’invito alla chat"></canvas>
+            </div>
+            <div class="invite-note">
+              <span class="icon icon-lock" aria-hidden="true"></span>
+              <p>Mostra questo codice solo alla persona<br>con cui vuoi parlare.</p>
+            </div>
+            <p class="invite-lifetime">L’invito scade dopo 5 minuti.</p>
+          </div>
+          <div id="pairing-progress" class="pairing-progress" role="status">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="pairing-progress-label">Connessione al server…</span>
+          </div>
+          <p id="pairing-status" class="status" role="status" hidden></p>
+          <button id="cancel-button" class="button button-outline pairing-cancel" type="button">Annulla</button>
+        </div>
+      </section>
+
+      <section id="chat" class="screen chat-screen" aria-labelledby="chat-title" hidden>
+        <header class="chat-header">
+          <div class="chat-identity">
+            <img class="chat-avatar" src="assets/anonymchat_hood.png" alt="" draggable="false">
+            <div>
+              <h1 id="chat-title" tabindex="-1">Chat privata</h1>
+              <p><span class="online-dot" aria-hidden="true"></span>Cifrata end-to-end</p>
+            </div>
+          </div>
+          <button id="close-button" class="button button-quiet close-chat" type="button">
+            <span class="icon icon-close" aria-hidden="true"></span>Chiudi chat
+          </button>
+        </header>
+        <div id="message-scroll" class="message-scroll" tabindex="0" aria-label="Messaggi della chat">
+          <div id="empty-chat" class="empty-chat">
+            <img src="assets/anonymchat_hood.png" alt="" draggable="false">
+            <p>La chat è pronta</p>
+            <span>Scrivi il tuo primo messaggio.</span>
+          </div>
+          <ol id="message-list" class="message-list" role="log" aria-label="Conversazione" aria-live="polite" aria-relevant="additions text"></ol>
+        </div>
+        <footer class="chat-footer">
+          <p id="chat-status" class="status chat-status" role="status" hidden></p>
+          <form id="message-form" class="composer" autocomplete="off">
+            <label class="visually-hidden" for="message-input">Messaggio</label>
+            <textarea id="message-input" rows="1" maxlength="1200" placeholder="Scrivi un messaggio…" spellcheck="false" autocapitalize="sentences" autocomplete="off" aria-describedby="composer-help"></textarea>
+            <button id="send-button" class="send-button" type="submit" aria-label="Invia messaggio" disabled>
+              <span class="icon icon-send" aria-hidden="true"></span>
+            </button>
+          </form>
+          <div class="composer-meta">
+            <span id="composer-help">Invio per inviare · Maiusc + Invio a capo</span>
+            <span id="message-count" aria-live="off">0 / 1200</span>
+          </div>
+        </footer>
+      </section>
+    </main>
+
+    <dialog id="server-dialog" aria-labelledby="server-title" aria-describedby="server-description">
+      <form id="server-form" class="dialog-content" autocomplete="off">
+        <div class="dialog-heading">
+          <h2 id="server-title">Nuova chat</h2>
+          <button class="icon-button" type="button" data-close-dialog="server-dialog" aria-label="Chiudi impostazioni"><span class="icon icon-close" aria-hidden="true"></span></button>
+        </div>
+        <p id="server-description" class="muted">Inserisci l’indirizzo del server per creare il tuo invito.</p>
+        <label class="field-label" for="server-input">Indirizzo del server HTTPS</label>
+        <input id="server-input" class="text-input" type="url" inputmode="url" placeholder="https://chat.esempio.it" maxlength="240" required spellcheck="false" autocomplete="off" aria-describedby="server-error">
+        <p id="server-error" class="status error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="button button-quiet" type="button" data-close-dialog="server-dialog">Annulla</button>
+          <button id="server-submit" class="button button-primary" type="submit">Crea invito QR</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="scan-dialog" class="scan-dialog" aria-labelledby="scan-title" aria-describedby="scan-description">
+      <div class="dialog-content">
+        <div class="dialog-heading">
+          <h2 id="scan-title">Scansiona il QR</h2>
+          <button class="icon-button" type="button" data-close-dialog="scan-dialog" aria-label="Chiudi scanner"><span class="icon icon-close" aria-hidden="true"></span></button>
+        </div>
+        <p id="scan-description" class="muted">Inquadra il codice mostrato dall’altra persona.</p>
+        <div id="camera-stage" class="camera-stage">
+          <video id="camera-preview" autoplay muted playsinline aria-label="Anteprima della fotocamera" hidden></video>
+          <div id="camera-placeholder" class="camera-placeholder">
+            <span class="icon icon-qr large-qr" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>Il tuo invito apre la conversazione.</span>
+          </div>
+          <div class="camera-guide" aria-hidden="true"></div>
+        </div>
+        <p id="scan-status" class="status scan-status" role="status" hidden></p>
+        <div class="scanner-actions">
+          <button id="camera-button" class="button button-primary" type="button"><span class="icon icon-camera" aria-hidden="true"></span>Avvia fotocamera</button>
+          <button id="image-button" class="button button-outline" type="button">Apri immagine QR</button>
+        </div>
+        <details id="paste-details" class="paste-details">
+          <summary>Incolla un invito</summary>
+          <form id="invite-form" autocomplete="off">
+            <label class="field-label" for="invite-input">Codice dell’invito AnonymChat</label>
+            <textarea id="invite-input" class="text-input invite-input" rows="2" maxlength="560" spellcheck="false" autocomplete="off" aria-describedby="scan-status" required></textarea>
+            <button id="invite-submit" class="button button-outline" type="submit">Apri la chat</button>
+          </form>
+        </details>
+      </div>
+    </dialog>
+
+    <dialog id="close-dialog" aria-labelledby="close-title" aria-describedby="close-description">
+      <form id="close-form" class="dialog-content">
+        <div class="dialog-heading"><h2 id="close-title">Chiudere la chat?</h2></div>
+        <p id="close-description" class="muted">La conversazione verrà rimossa da questo dispositivo.</p>
+        <div class="dialog-actions">
+          <button class="button button-quiet" type="button" data-close-dialog="close-dialog" autofocus>Annulla</button>
+          <button id="confirm-close-button" class="button button-primary" type="submit">Chiudi chat</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>
