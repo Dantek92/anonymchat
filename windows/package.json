@@ -1,9 +1,12 @@
 {
   "name": "anonymchat-windows",
   "productName": "AnonymChat",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Chat privata end-to-end con invito QR",
-  "author": "AnonymChat",
+  "author": {
+    "name": "AnonymChat",
+    "email": "anonymchat@users.noreply.github.com"
+  },
   "private": true,
   "type": "module",
   "main": "src/main.mjs",
@@ -11,7 +14,10 @@
     "vendor": "node scripts/vendor.mjs",
     "start": "npm run vendor && electron .",
     "test": "node --test test/*.test.mjs",
-    "dist": "npm run vendor && electron-builder --win portable zip --x64"
+    "dist": "npm run vendor && electron-builder --win portable zip --x64",
+    "dist:win": "npm run vendor && electron-builder --win portable zip --x64",
+    "dist:mac": "npm run vendor && electron-builder --mac dmg zip --x64 --arm64",
+    "dist:linux": "npm run vendor && electron-builder --linux AppImage deb --x64 --arm64 --armv7l"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
@@ -28,9 +34,17 @@
     "directories": {
       "output": "dist"
     },
-    "files": ["src/**/*", "renderer/**/*", "package.json", "README.md"],
+    "files": [
+      "src/**/*",
+      "renderer/**/*",
+      "package.json",
+      "README.md"
+    ],
     "win": {
-      "target": ["portable", "zip"],
+      "target": [
+        "portable",
+        "zip"
+      ],
       "icon": "renderer/assets/anonymchat_hood.png",
       "signExecutable": false,
       "artifactName": "AnonymChat-${version}-Windows-${arch}.${ext}"
@@ -38,6 +52,36 @@
     "portable": {
       "useZip": true,
       "requestExecutionLevel": "user"
+    },
+    "mac": {
+      "category": "public.app-category.social-networking",
+      "icon": "renderer/assets/anonymchat_hood.png",
+      "identity": null,
+      "hardenedRuntime": false,
+      "artifactName": "AnonymChat-${version}-Mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSCameraUsageDescription": "AnonymChat usa la fotocamera solo per leggere il codice QR dell’invito."
+      }
+    },
+    "dmg": {
+      "artifactName": "AnonymChat-${version}-Mac-${arch}.${ext}"
+    },
+    "linux": {
+      "category": "Network;Chat;InstantMessaging",
+      "icon": "renderer/assets/anonymchat_hood.png",
+      "executableName": "anonymchat",
+      "synopsis": "Chat 1:1 anonima con invito QR e cifratura end-to-end",
+      "artifactName": "AnonymChat-${version}-Linux-${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "Name": "AnonymChat",
+          "Comment": "Chat privata end-to-end"
+        }
+      }
+    },
+    "deb": {
+      "artifactName": "AnonymChat-${version}-Linux-${arch}.${ext}"
     }
-  }
+  },
+  "homepage": "https://github.com/Dantek92/anonymchat"
 }

@@ -152,7 +152,10 @@ async function readQrImage() {
 }
 
 app.whenReady().then(async () => {
-  Menu.setApplicationMenu(null);
+  // macOS needs an application menu for Cmd+Q and for copy and paste in text fields.
+  Menu.setApplicationMenu(process.platform === 'darwin'
+    ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }])
+    : null);
   const privateSession = session.fromPartition('anonymchat-private', { cache: false });
   await privateSession.protocol.handle('anonymchat', serve);
   privateSession.setPermissionCheckHandler((contents, permission, origin, details) =>

@@ -3,6 +3,7 @@ name: Test e build
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -10,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  relay-and-desktop:
-    name: Relay e app desktop
+  test:
+    name: Test relay e app desktop
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,8 +42,77 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Test e APK
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Nome del file
+        run: cp app/build/outputs/apk/debug/app-debug.apk AnonymChat-Android.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: AnonymChat-Android-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: AnonymChat-Android
+          path: AnonymChat-Android.apk
           if-no-files-found: error
+
+  desktop:
+    name: App ${{ matrix.name }}
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            script: dist:win
+            files: |
+              windows/dist/*.exe
+              windows/dist/*.zip
+          - name: Mac
+            os: macos-latest
+            script: dist:mac
+            files: |
+              windows/dist/*.dmg
+              windows/dist/*.zip
+          - name: Linux
+            os: ubuntu-latest
+            script: dist:linux
+            files: |
+              windows/dist/*.AppImage
+              windows/dist/*.deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dipendenze
+        working-directory: windows
+        run: npm ci
+      - name: Pacchetti
+        working-directory: windows
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run ${{ matrix.script }} -- --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AnonymChat-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  release:
+    name: Pubblica la release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Crea la release con tutti i file
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" files/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "AnonymChat $GITHUB_REF_NAME" \
+            --notes "Versione $GITHUB_REF_NAME per Android, Windows, Mac e Linux (x64, ARM64 e ARMv7 per Raspberry Pi). Le build non hanno firma digitale: vedi il README per aprirle."

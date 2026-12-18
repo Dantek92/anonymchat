@@ -252,3 +252,4 @@ dialog::backdrop { background: #020512c9; backdrop-filter: blur(9px); }
 .guide-list { margin: 18px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.6; color: #d6dcef; }
 .guide-list li { margin-bottom: 12px; }
 .guide-list strong { color: var(--text); }
+.guide-list code { font-size: 12px; padding: 1px 5px; border-radius: 5px; background: #172038; }

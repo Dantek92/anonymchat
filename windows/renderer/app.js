@@ -265,7 +265,7 @@
       if (generation !== scanGeneration || !dialogs.scan.open) return;
       stopCamera();
       const message = error?.name === 'NotAllowedError' ?
-        'Consenti l’accesso alla fotocamera nelle impostazioni di Windows, oppure apri un’immagine QR.' :
+        'Consenti l’accesso alla fotocamera nelle impostazioni del sistema (su Mac: Privacy e sicurezza › Fotocamera), oppure apri un’immagine QR.' :
         error?.name === 'NotFoundError' ? 'Nessuna fotocamera disponibile. Puoi aprire un’immagine QR o incollare l’invito.' :
           'Impossibile avviare la fotocamera. Puoi aprire un’immagine QR o incollare l’invito.';
       showStatus(byId('scan-status'), message, true);
