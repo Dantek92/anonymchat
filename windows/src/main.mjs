@@ -1,5 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, session } from 'electron';
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ChatController } from './chat-controller.mjs';
@@ -28,6 +30,31 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8'
 };
+
+// Chromium keeps profile data in userData. Point it at a throwaway folder that is erased on exit,
+// so no cache, cookies, logs or crash dumps from a chat remain under %APPDATA%.
+const PROFILE_PREFIX = 'anonymchat-';
+const STALE_PROFILE_MS = 3 * 60 * 60_000;
+function removeStaleProfiles() {
+  for (const name of readdirSync(tmpdir())) {
+    if (!name.startsWith(PROFILE_PREFIX)) continue;
+    const folder = path.join(tmpdir(), name);
+    try {
+      if (Date.now() - statSync(folder).mtimeMs > STALE_PROFILE_MS) rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // Another instance may still be using it.
+    }
+  }
+}
+try { removeStaleProfiles(); } catch { /* best effort */ }
+const PROFILE = mkdtempSync(path.join(tmpdir(), PROFILE_PREFIX));
+app.setPath('userData', PROFILE);
+app.setPath('sessionData', PROFILE);
+app.setPath('crashDumps', path.join(PROFILE, 'crash'));
+app.commandLine.appendSwitch('disk-cache-size', '1');
+app.on('quit', () => {
+  try { rmSync(PROFILE, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ }
+});
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'anonymchat',
@@ -72,6 +99,24 @@ async function serve(request) {
     });
   } catch {
     return new Response(null, { status: 404 });
+  }
+}
+
+function validOptions(value) {
+  if (value === undefined) return { tor: false };
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || Object.keys(value).some((key) => key !== 'tor') || typeof value.tor !== 'boolean') {
+    throw new Error('Valore non valido.');
+  }
+  return { tor: value.tor };
+}
+
+function forgetClipboard(text) {
+  // A pasted invite stays in the clipboard otherwise. Clear it once it has been used.
+  try {
+    if (clipboard.readText().trim() === text.trim()) clipboard.clear();
+  } catch {
+    // The clipboard can be locked by another program.
   }
 }
 
@@ -154,8 +199,12 @@ app.whenReady().then(async () => {
   });
 
   handle('chat:get-state', () => controller.getState());
-  handle('chat:create', (endpoint) => controller.create(validString(endpoint, 240)));
-  handle('chat:join', (invite) => controller.join(validString(invite, 560)));
+  handle('chat:create', (endpoint, options) => controller.create(validString(endpoint, 240), validOptions(options)));
+  handle('chat:join', (invite, options) => {
+    const value = validString(invite, 560);
+    forgetClipboard(value);
+    return controller.join(value, validOptions(options));
+  });
   handle('chat:send', (text) => controller.send(validString(text, 1200)));
   handle('chat:close', () => { controller.close(); });
   handle('chat:read-qr-image', readQrImage);

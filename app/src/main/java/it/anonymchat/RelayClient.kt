@@ -3,10 +3,36 @@ package it.anonymchat
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.ConnectException
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-internal class RelayClient(endpoint: String, private val room: String, private val token: String) {
+/** Orbot exposes Tor as a SOCKS5 proxy on this address. */
+private const val ORBOT_SOCKS_PORT = 9050
+
+internal class TorUnavailableException : IOException()
+
+internal class RelayClient(
+    endpoint: String,
+    private val room: String,
+    private val token: String,
+    private val tor: Boolean = false
+) {
+    init {
+        require(tor || !isOnionEndpoint(endpoint)) { "Onion relays require Tor" }
+        require(tor || endpoint.startsWith("https://"))
+    }
+
+    // The hostname stays unresolved, so DNS lookups also travel inside Tor.
+    private val proxy = if (tor) {
+        Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("127.0.0.1", ORBOT_SOCKS_PORT))
+    } else {
+        Proxy.NO_PROXY
+    }
+
     private val roomsUrl = "$endpoint/v1/rooms"
     private val roomUrl = "$roomsUrl/$room"
 
@@ -51,22 +77,31 @@ internal class RelayClient(endpoint: String, private val room: String, private v
         useToken: Boolean = true,
         poll: Boolean = false
     ): String {
-        val connection = URL(url).openConnection() as HttpsURLConnection
+        val connection = URL(url).openConnection(proxy) as HttpURLConnection
+        // Plain HTTP is only possible for onion services, which Tor already encrypts end to end.
+        require(connection is HttpsURLConnection || (tor && isOnionEndpoint(url)))
         try {
             connection.requestMethod = method
             connection.instanceFollowRedirects = false
             connection.useCaches = false
-            connection.connectTimeout = 8_000
-            connection.readTimeout = if (poll) 30_000 else 8_000
+            connection.connectTimeout = if (tor) 60_000 else 8_000
+            connection.readTimeout = if (tor) 60_000 else if (poll) 30_000 else 8_000
             connection.setRequestProperty("Accept", "application/json")
             if (useToken) connection.setRequestProperty("Authorization", "Bearer $token")
-            if (body != null) {
-                val bytes = body.toString().toByteArray(Charsets.UTF_8)
+            val bytes = body?.toString()?.toByteArray(Charsets.UTF_8)
+            if (bytes != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 connection.setFixedLengthStreamingMode(bytes.size)
-                connection.outputStream.use { it.write(bytes) }
             }
+            try {
+                connection.connect()
+            } catch (error: ConnectException) {
+                // With Tor enabled, a refused connection means Orbot is not running.
+                if (tor) throw TorUnavailableException()
+                throw error
+            }
+            if (bytes != null) connection.outputStream.use { it.write(bytes) }
             val status = connection.responseCode
             if (status !in 200..299) throw RelayHttpException(status)
             return connection.inputStream.use { input ->

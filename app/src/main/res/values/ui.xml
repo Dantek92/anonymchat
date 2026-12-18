@@ -31,9 +31,9 @@
     <string name="ui_app_name">AnonymChat</string>
     <string name="ui_home_title">Chat sicura istantanea</string>
     <string name="ui_new_chat">Nuova chat</string>
-    <string name="ui_server_label">Indirizzo del server HTTPS</string>
+    <string name="ui_server_label">Indirizzo del server (HTTPS o .onion)</string>
     <string name="ui_server_hint">https://chat.esempio.it</string>
-    <string name="ui_invalid_server">Inserisci un indirizzo HTTPS valido.</string>
+    <string name="ui_invalid_server">Inserisci un indirizzo HTTPS o .onion valido.</string>
     <string name="ui_create">Crea invito QR</string>
     <string name="ui_or">oppure</string>
     <string name="ui_scan">Scansiona il QR</string>
@@ -57,4 +57,10 @@
     <string name="ui_sending">Invio in corso…</string>
     <string name="ui_outgoing">Tu, %1$s</string>
     <string name="ui_incoming">Contatto, %1$s</string>
+    <string name="ui_tor">Collegati tramite Tor (Orbot)</string>
+    <string name="ui_tor_hint">Nasconde il tuo indirizzo IP al server. Apri Orbot prima di creare o scansionare un invito.</string>
+    <string name="ui_guide">Guida: come usarla al massimo</string>
+    <string name="ui_guide_title">Come usare AnonymChat al massimo</string>
+    <string name="ui_guide_ok">Ho capito</string>
+    <string name="ui_guide_text">1. Usa Tor per nascondere il tuo IP.\nInstalla Orbot (Play Store o F-Droid), aprilo e premi Avvia. Poi attiva “Collegati tramite Tor” qui sotto prima di creare o scansionare un invito. Senza Tor il server vede il tuo indirizzo IP.\n\n2. Preferisci un server .onion.\nCon un relay pubblicato come servizio onion né il server né chi controlla la rete sanno chi sta parlando. Se l’invito usa un indirizzo .onion, Tor si attiva da solo.\n\n3. Scambia il QR di persona.\nMostralo faccia a faccia. Non inviarlo per email, chat o screenshot: chi ha una copia dell’invito prima del tuo contatto può entrare al suo posto. Scade dopo 5 minuti.\n\n4. Chiudi la chat quando hai finito.\nNulla viene salvato sul telefono: i messaggi restano solo in memoria e spariscono alla chiusura. Screenshot e anteprime nelle app recenti sono bloccati.\n\n5. Tieni pulito il telefono.\nAggiorna Android, usa un blocco schermo sicuro, non installare app da fonti sconosciute e preferisci una tastiera che non sincronizza ciò che scrivi nel cloud.\n\n6. Cosa resta visibile.\nTutti i messaggi hanno la stessa dimensione cifrata, quindi il server non ne conosce né il contenuto né la lunghezza. Vede però quando e quanti messaggi passano. Nessun sistema offre una sicurezza assoluta: un telefono compromesso o qualcuno che guarda lo schermo restano un rischio.</string>
 </resources>

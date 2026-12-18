@@ -33,6 +33,7 @@
             <span class="icon icon-lock" aria-hidden="true"></span>
             <p>Nessuna registrazione<br><span>Cifratura end-to-end</span></p>
           </div>
+          <button id="guide-button" class="button button-quiet guide-button" type="button">Guida: come usarla al massimo</button>
           <p id="home-status" class="status home-status" role="status" hidden></p>
         </div>
       </section>
@@ -109,8 +110,12 @@
           <button class="icon-button" type="button" data-close-dialog="server-dialog" aria-label="Chiudi impostazioni"><span class="icon icon-close" aria-hidden="true"></span></button>
         </div>
         <p id="server-description" class="muted">Inserisci l’indirizzo del server per creare il tuo invito.</p>
-        <label class="field-label" for="server-input">Indirizzo del server HTTPS</label>
+        <label class="field-label" for="server-input">Indirizzo del server (HTTPS o .onion)</label>
         <input id="server-input" class="text-input" type="url" inputmode="url" placeholder="https://chat.esempio.it" maxlength="240" required spellcheck="false" autocomplete="off" aria-describedby="server-error">
+        <label class="toggle-row" for="server-tor">
+          <input id="server-tor" type="checkbox">
+          <span><strong>Collegati tramite Tor</strong><br><span class="muted">Nasconde il tuo indirizzo IP. Richiede Tor Browser aperto. Obbligatorio per gli indirizzi .onion.</span></span>
+        </label>
         <p id="server-error" class="status error" role="alert" hidden></p>
         <div class="dialog-actions">
           <button class="button button-quiet" type="button" data-close-dialog="server-dialog">Annulla</button>
@@ -134,6 +139,10 @@
           </div>
           <div class="camera-guide" aria-hidden="true"></div>
         </div>
+        <label class="toggle-row" for="scan-tor">
+          <input id="scan-tor" type="checkbox">
+          <span><strong>Collegati tramite Tor</strong><br><span class="muted">Nasconde il tuo indirizzo IP. Si attiva da solo se l’invito usa un server .onion.</span></span>
+        </label>
         <p id="scan-status" class="status scan-status" role="status" hidden></p>
         <div class="scanner-actions">
           <button id="camera-button" class="button button-primary" type="button"><span class="icon icon-camera" aria-hidden="true"></span>Avvia fotocamera</button>
@@ -159,6 +168,25 @@
           <button id="confirm-close-button" class="button button-primary" type="submit">Chiudi chat</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title">
+      <div class="dialog-content">
+        <div class="dialog-heading">
+          <h2 id="guide-title">Come usare AnonymChat al massimo</h2>
+          <button class="icon-button" type="button" data-close-dialog="guide-dialog" aria-label="Chiudi guida"><span class="icon icon-close" aria-hidden="true"></span></button>
+        </div>
+        <ol class="guide-list">
+          <li><strong>Usa Tor per nascondere il tuo IP.</strong> Scarica Tor Browser da torproject.org, aprilo e lascialo aperto. Poi spunta <em>Collegati tramite Tor</em> quando crei o apri un invito. Senza Tor il server vede il tuo indirizzo IP.</li>
+          <li><strong>Preferisci un server .onion.</strong> Con un relay pubblicato come servizio onion né il server né chi controlla la rete sanno chi sta parlando. L’invito lo indica e Tor si attiva da solo.</li>
+          <li><strong>Scambia il QR di persona.</strong> Mostralo faccia a faccia o in videochiamata. Non inviarlo per email, chat o screenshot: chi ha una copia dell’invito prima di te può entrare al tuo posto. Scade dopo 5 minuti.</li>
+          <li><strong>Chiudi la chat quando hai finito.</strong> Nulla viene salvato su disco: i messaggi esistono solo in memoria e spariscono alla chiusura. Il server cancella la stanza e i pacchetti.</li>
+          <li><strong>Tieni pulito il computer.</strong> Aggiorna Windows, usa una password di accesso e non installare programmi sconosciuti. Se incolli un invito, disattiva la cronologia degli appunti (Win + V): l’app svuota gli appunti, ma la cronologia di Windows può conservarne una copia.</li>
+          <li><strong>Cosa resta visibile.</strong> Tutti i messaggi hanno la stessa dimensione cifrata, quindi il server non ne conosce né il contenuto né la lunghezza. Vede però quando e quanti messaggi passano. Nessun sistema offre una sicurezza assoluta: un dispositivo compromesso o una persona che guarda lo schermo restano un rischio.</li>
+        </ol>
+        <div class="dialog-actions">
+          <button class="button button-primary" type="button" data-close-dialog="guide-dialog">Ho capito</button>
+        </div>
+      </div>
     </dialog>
   </body>
 </html>

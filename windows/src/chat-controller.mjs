@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { SecureSession } from './crypto.mjs';
-import { createInvitation, encodeInvitation, parseInvitation } from './invitation.mjs';
+import { createInvitation, encodeInvitation, isOnionEndpoint, parseInvitation } from './invitation.mjs';
 import { RelayClient, RelayHttpError } from './relay-client.mjs';
 
 const homeState = (status = null) => ({
@@ -24,6 +24,7 @@ function messageFor(error) {
     return 'Verifica il certificato HTTPS del server.';
   }
   if (error.code === 'INVITATION_EXPIRED') return 'L’invito è scaduto. Crea un nuovo QR.';
+  if (error.code === 'TOR_UNAVAILABLE') return 'Tor non è attivo. Avvia Tor Browser o il servizio Tor e riprova.';
   if (retryable(error)) return 'Connessione interrotta. Controlla la rete e crea un nuovo invito.';
   return 'Verifica della connessione cifrata fallita. La chat è stata chiusa.';
 }
@@ -45,7 +46,7 @@ export class ChatController {
     return structuredClone(this.#state);
   }
 
-  create(endpoint) {
+  create(endpoint, { tor = false } = {}) {
     if (this.#current) return;
     let invitation;
     try {
@@ -54,10 +55,10 @@ export class ChatController {
       this.#publish(homeState('Inserisci l’indirizzo HTTPS del server.'));
       return;
     }
-    this.#start(invitation, 'creator');
+    this.#start(invitation, 'creator', tor);
   }
 
-  join(value) {
+  join(value, { tor = false } = {}) {
     if (this.#current) return;
     let invitation;
     try {
@@ -67,10 +68,12 @@ export class ChatController {
         ? messageFor(error) : 'Questo codice non è un invito AnonymChat valido.'));
       return;
     }
-    this.#start(invitation, 'guest');
+    this.#start(invitation, 'guest', tor);
   }
 
-  #start(invitation, role) {
+  #start(invitation, role, tor) {
+    // An onion relay is reachable only through Tor, so the choice is made for the user.
+    const viaTor = Boolean(tor) || isOnionEndpoint(invitation.endpoint);
     let crypto;
     const invite = role === 'creator' ? encodeInvitation(invitation) : null;
     try {
@@ -83,7 +86,7 @@ export class ChatController {
     }
     const token = role === 'creator' ? randomBytes(32).toString('base64url') : invitation.guestToken;
     const room = {
-      relay: this.#relayFactory(invitation.endpoint, invitation.room, token),
+      relay: this.#relayFactory(invitation.endpoint, invitation.room, token, { tor: viaTor }),
       crypto,
       abort: new AbortController(),
       opened: false,
@@ -91,7 +94,7 @@ export class ChatController {
       timer: null
     };
     this.#current = room;
-    this.#publish({ ...homeState('Connessione al server…'), phase: 'connecting' });
+    this.#publish({ ...homeState(viaTor ? 'Connessione tramite Tor…' : 'Connessione al server…'), phase: 'connecting' });
     room.timer = setTimeout(() => {
       if (this.#current === room && this.#state.phase !== 'active') {
         this.close('L’invito è scaduto. Crea un nuovo QR.');

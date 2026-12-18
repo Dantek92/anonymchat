@@ -14,12 +14,16 @@ const TAG_BYTES = 16;
 const PUBLIC_KEY_BYTES = 32;
 const MAX_RECORDS = 2 ** 24;
 const PROTOCOL = Buffer.from('Noise_NNpsk0_25519_AESGCM_SHA256', 'ascii');
-const ROOM_CONTEXT = Buffer.from('AnonymChat/room/v1', 'ascii');
+const ROOM_CONTEXT = Buffer.from('AnonymChat/room/v2', 'ascii');
+// Every message is padded to one fixed size, so the relay cannot infer its length.
+const LENGTH_BYTES = 2;
 const X25519_SPKI = Buffer.from('302a300506032b656e032100', 'hex');
 
 /** A room-scoped session. Deliver each direction's packets once, in order. */
 export class SecureSession {
   static MAX_MESSAGE_BYTES = 4096;
+  static FRAME_BYTES = LENGTH_BYTES + SecureSession.MAX_MESSAGE_BYTES;
+  static PACKET_BYTES = SecureSession.FRAME_BYTES + TAG_BYTES;
 
   #role;
   #stage;
@@ -104,7 +108,14 @@ export class SecureSession {
     try {
       requireSecure(plaintext.toString('utf8') === text, 'Invalid message encoding');
       requireSecure(plaintext.length <= SecureSession.MAX_MESSAGE_BYTES, 'Message size is out of bounds');
-      return this.#authenticate(() => this.#sender.encrypt(plaintext));
+      const frame = Buffer.alloc(SecureSession.FRAME_BYTES);
+      try {
+        frame.writeUInt16BE(plaintext.length, 0);
+        plaintext.copy(frame, LENGTH_BYTES);
+        return this.#authenticate(() => this.#sender.encrypt(frame));
+      } finally {
+        frame.fill(0);
+      }
     } finally {
       plaintext.fill(0);
     }
@@ -114,17 +125,22 @@ export class SecureSession {
     requireSecure(this.isReady, 'Session is unavailable');
     return this.#authenticate(() => {
       requireSecure(
-        Buffer.isBuffer(packet) && packet.length > TAG_BYTES &&
-          packet.length <= TAG_BYTES + SecureSession.MAX_MESSAGE_BYTES,
+        Buffer.isBuffer(packet) && packet.length === SecureSession.PACKET_BYTES,
         'Invalid message size',
       );
-      const plaintext = this.#receiver.decrypt(packet);
+      const frame = this.#receiver.decrypt(packet);
       try {
+        const length = frame.readUInt16BE(0);
+        requireSecure(length > 0 && length <= SecureSession.MAX_MESSAGE_BYTES, 'Invalid message length');
+        const end = LENGTH_BYTES + length;
+        // Padding is authenticated by GCM; reject non-zero filler to keep a single canonical encoding.
+        for (let index = end; index < frame.length; index++) requireSecure(frame[index] === 0, 'Invalid padding');
+        const plaintext = frame.subarray(LENGTH_BYTES, end);
         const text = plaintext.toString('utf8');
         requireSecure(Buffer.from(text, 'utf8').equals(plaintext), 'Invalid message encoding');
         return text;
       } finally {
-        plaintext.fill(0);
+        frame.fill(0);
       }
     });
   }

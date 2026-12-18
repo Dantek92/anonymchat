@@ -21,3 +21,21 @@ Per servire HTTPS direttamente con Node.js, imposta `RELAY_CERT` e `RELAY_KEY` a
 - Il processo ospita fino a 64 stanze simultanee. Ciascun partecipante può inviare fino a 2.048 pacchetti per stanza. La coda in entrata contiene al massimo 64 pacchetti per partecipante, con un limite di 8.192 caratteri Base64url per pacchetto.
 - Una richiesta `GET` consegna i pacchetti in entrata in ordine. Il cursore `after` conferma i pacchetti fino alla sequenza indicata. Ogni direzione può avere salti nella sequenza perché il contatore è condiviso dalla stanza. Il relay conserva i pacchetti fino alla conferma o alla chiusura della stanza.
 - Un riavvio del relay chiude tutte le stanze. Configura un singolo processo per indirizzo HTTPS.
+
+## Massima privacy: relay come servizio onion di Tor
+
+Pubblicando il relay come servizio onion, né il relay né chi osserva la rete conoscono l’indirizzo IP dei partecipanti, e nemmeno quello del server. Non serve un dominio né un certificato: l’indirizzo `.onion` è esso stesso la chiave pubblica del servizio.
+
+1. Installa Tor sul server (`apt install tor` su Debian/Ubuntu e Raspberry Pi OS).
+2. Aggiungi a `/etc/tor/torrc`:
+
+   ```
+   HiddenServiceDir /var/lib/tor/anonymchat/
+   HiddenServicePort 80 127.0.0.1:8787
+   ```
+
+3. Riavvia Tor e leggi l’indirizzo con `sudo cat /var/lib/tor/anonymchat/hostname`.
+4. Avvia il relay senza TLS sull’indirizzo locale (`npm start`, che ascolta su `127.0.0.1:8787`).
+5. Nelle app usa `http://<indirizzo>.onion` come server. Le app attivano Tor da sole: su Windows serve Tor Browser aperto, su Android serve Orbot avviato.
+
+Conserva una copia di `/var/lib/tor/anonymchat/`: contiene la chiave dell’indirizzo onion.

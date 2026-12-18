@@ -11,7 +11,8 @@
   const dialogs = {
     server: byId('server-dialog'),
     scan: byId('scan-dialog'),
-    close: byId('close-dialog')
+    close: byId('close-dialog'),
+    guide: byId('guide-dialog')
   };
   const messageInput = byId('message-input');
   const sendButton = byId('send-button');
@@ -156,7 +157,7 @@
   }
 
   function openDialog(dialog) {
-    if (state.phase !== 'home' && dialog !== dialogs.close) return;
+    if (state.phase !== 'home' && dialog !== dialogs.close && dialog !== dialogs.guide) return;
     if (!dialog.open) dialog.showModal();
   }
 
@@ -210,7 +211,7 @@
 
   async function joinInvitation(invite) {
     if (joining || state.phase !== 'home' || !dialogs.scan.open) return;
-    if (typeof invite !== 'string' || invite.length > 560 || !invite.startsWith('anonymchat-v1:')) {
+    if (typeof invite !== 'string' || invite.length > 560 || !invite.startsWith('anonymchat-v2:')) {
       showStatus(byId('scan-status'), 'Questo codice non è un invito AnonymChat valido.', true);
       return;
     }
@@ -219,7 +220,7 @@
     byId('invite-submit').disabled = true;
     showStatus(byId('scan-status'), 'Apertura della conversazione…');
     try {
-      await api.join(invite);
+      await api.join(invite, { tor: byId('scan-tor').checked });
       if (dialogs.scan.open) dialogs.scan.close();
     } catch {
       showStatus(byId('scan-status'), 'Impossibile aprire l’invito. Controlla il codice e riprova.', true);
@@ -312,20 +313,25 @@
     let candidate;
     try {
       candidate = new URL(byId('server-input').value.trim());
-      if (candidate.protocol !== 'https:' || candidate.username || candidate.password ||
+      const onion = /^[a-z2-7]{56}\.onion$/.test(candidate.hostname);
+      if (!(candidate.protocol === 'https:' || (onion && candidate.protocol === 'http:')) ||
+          candidate.username || candidate.password ||
           candidate.pathname !== '/' || candidate.search || candidate.hash) throw new Error();
+      if (onion) byId('server-tor').checked = true;
     } catch {
-      showStatus(byId('server-error'), 'Inserisci un indirizzo HTTPS valido, ad esempio https://chat.esempio.it.', true);
+      showStatus(byId('server-error'), 'Inserisci un indirizzo HTTPS o .onion valido, ad esempio https://chat.esempio.it.', true);
       byId('server-input').focus();
       return;
     }
     endpoint = candidate.origin;
     showStatus(byId('server-error'), null);
     runCommand(async () => {
-      await api.create(endpoint);
+      await api.create(endpoint, { tor: byId('server-tor').checked });
       if (state.phase === 'home' && state.status && dialogs.server.open) dialogs.server.close();
     }, byId('server-error'), 'Impossibile creare la chat. Riprova.');
   });
+
+  byId('guide-button').addEventListener('click', () => openDialog(dialogs.guide));
 
   byId('scan-button').addEventListener('click', () => {
     showStatus(byId('scan-status'), null);

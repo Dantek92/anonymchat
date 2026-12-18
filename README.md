@@ -11,6 +11,16 @@ La versione Windows si trova nella cartella [windows](windows/README.md). Includ
 3. Installa l’APK su due telefoni. Avvia il [relay](relay/README.md) su un indirizzo HTTPS raggiungibile da entrambi, con un certificato attendibile per Android.
 4. Sul primo telefono premi **Crea invito QR** e inserisci l’indirizzo HTTPS del relay. Sul secondo premi **Scansiona il QR** e inquadra l’invito. Quando si apre la chat, puoi scrivere il primo messaggio.
 
+## Massima privacy
+
+- **Tor.** Le app possono collegarsi al relay tramite Tor (Tor Browser su Windows, Orbot su Android), così il relay non vede il tuo indirizzo IP. Ogni chat usa un circuito Tor separato.
+- **Relay .onion.** Pubblicando il relay come servizio onion ([istruzioni](relay/README.md#massima-privacy-relay-come-servizio-onion-di-tor)) nessuno conosce gli IP dei partecipanti né quello del server.
+- **Messaggi a dimensione fissa.** Ogni messaggio cifrato occupa sempre 4.114 byte, quindi il relay non può dedurne la lunghezza.
+- **Nessuna traccia locale.** Su Windows il profilo di Chromium vive in una cartella temporanea cancellata alla chiusura, e un invito incollato viene tolto dagli appunti.
+- Dentro l’app, il pulsante **Guida: come usarla al massimo** spiega come configurare tutto.
+
+Il formato dell’invito è passato a `anonymchat-v2`: aggiorna tutte le app alla stessa versione.
+
 ## Cifratura e durata
 
 Il segreto di invito è generato sul telefono e passa al destinatario tramite QR. La sessione usa `Noise_NNpsk0_25519_AESGCM_SHA256`, con chiavi X25519 effimere, conferma reciproca e autenticazione dei messaggi. Il relay inoltra i pacchetti cifrati. Può osservare indirizzi IP, orari e dimensioni dei pacchetti.

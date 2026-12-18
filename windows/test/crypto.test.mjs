@@ -204,3 +204,24 @@ test('matches the independent Cacophony NNpsk0 reference vector', async () => {
     transports.forEach((transport) => transport.close());
   }
 });
+
+test('pads every message to one fixed size so the relay cannot infer its length', () => {
+  withPeers((creator, guest) => {
+    const sizes = new Set(['a', 'ciao, come stai?', 'x'.repeat(SecureSession.MAX_MESSAGE_BYTES)]
+      .map((text) => {
+        const packet = creator.encrypt(text);
+        assert.equal(guest.decrypt(packet), text);
+        return packet.length;
+      }));
+    assert.deepEqual([...sizes], [SecureSession.PACKET_BYTES]);
+    assert.equal(SecureSession.PACKET_BYTES, 2 + 4096 + 16);
+    assert.ok(Buffer.alloc(SecureSession.PACKET_BYTES).toString('base64url').length <= 8192);
+  }, { connected: true });
+});
+
+test('rejects records whose size differs from the padded frame', () => {
+  withPeers((creator, guest) => {
+    const packet = creator.encrypt('ciao');
+    assert.throws(() => guest.decrypt(packet.subarray(0, packet.length - 1)));
+  }, { connected: true });
+});

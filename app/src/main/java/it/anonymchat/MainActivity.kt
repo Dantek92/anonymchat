@@ -33,6 +33,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -61,12 +62,13 @@ class MainActivity : ComponentActivity() {
     private var pendingDraft: String? = null
     private var dialog: AlertDialog? = null
     private var scanning = false
+    private var useTor = false
 
     private val scanner = registerForActivityResult(ScanContract()) { result ->
         scanning = false
         val invite = result.contents
         if (invite != null && phase == ChatPhase.HOME) {
-            controller.join(invite)
+            controller.join(invite, useTor)
         } else if (result.originalIntent?.getBooleanExtra(
                 Intents.Scan.MISSING_CAMERA_PERMISSION, false
             ) == true
@@ -198,6 +200,15 @@ class MainActivity : ComponentActivity() {
         body.addView(orDivider(), row(top = 14))
         body.addView(action(R.string.ui_scan, primary = false, icon = R.drawable.ic_private_scan, click = ::scanInvite),
             row(top = 14))
+        body.addView(Switch(this).apply {
+            setText(R.string.ui_tor)
+            textSize = 15f
+            setTextColor(color(R.color.app_text))
+            isChecked = useTor
+            setOnCheckedChangeListener { _, checked -> useTor = checked }
+        }, row(top = 18))
+        body.addView(label(R.string.ui_tor_hint, 13, R.color.app_muted), row(top = 2))
+        body.addView(action(R.string.ui_guide, primary = false, click = ::showGuide), row(top = 16))
         body.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER
             addView(artwork(R.drawable.ic_private_lock), LinearLayout.LayoutParams(dp(25), dp(25)))
@@ -381,8 +392,9 @@ class MainActivity : ComponentActivity() {
                 return
             }
             endpoint = normalized
+            if (isOnionEndpoint(normalized)) useTor = true
             setup.dismiss()
-            controller.create(endpoint)
+            controller.create(endpoint, useTor)
         }
         dialog = setup
         setup.window?.apply {
@@ -398,6 +410,21 @@ class MainActivity : ComponentActivity() {
             submit()
             true
         }
+    }
+
+    private fun showGuide() {
+        if (dialog?.isShowing == true) return
+        val text = label(R.string.ui_guide_text, 15).apply {
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+            setLineSpacing(0f, 1.2f)
+        }
+        dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.ui_guide_title)
+            .setView(ScrollView(this).apply { addView(text) })
+            .setPositiveButton(R.string.ui_guide_ok, null)
+            .create()
+        dialog?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog?.show()
     }
 
     private fun scanInvite() {

@@ -243,3 +243,12 @@ dialog::backdrop { background: #020512c9; backdrop-filter: blur(9px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+.toggle-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; font-size: 13px; line-height: 1.45; cursor: pointer; }
+.toggle-row input { margin-top: 3px; width: 17px; height: 17px; accent-color: #8b5cf6; flex: none; }
+.toggle-row .muted { font-size: 12px; line-height: 1.45; }
+.guide-button { margin-top: 14px; font-size: 13px; }
+.guide-dialog { width: 600px; }
+.guide-list { margin: 18px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.6; color: #d6dcef; }
+.guide-list li { margin-bottom: 12px; }
+.guide-list strong { color: var(--text); }

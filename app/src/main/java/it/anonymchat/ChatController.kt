@@ -35,7 +35,7 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
     private var sendJob: Job? = null
     private var expiryJob: Job? = null
 
-    fun create(endpoint: String) {
+    fun create(endpoint: String, tor: Boolean = false) {
         if (state.phase != ChatPhase.HOME) return
         val url = try {
             httpsEndpoint(endpoint.trim())
@@ -47,10 +47,10 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
             url, encodeBase64(randomBytes(16)), encodeBase64(randomBytes(32)),
             randomBytes(32), System.currentTimeMillis()
         )
-        start(invitation, SecureSession.Role.CREATOR)
+        start(invitation, SecureSession.Role.CREATOR, tor)
     }
 
-    fun join(invite: String) {
+    fun join(invite: String, tor: Boolean = false) {
         if (state.phase != ChatPhase.HOME) return
         val invitation = try {
             Invitation.parse(invite, System.currentTimeMillis())
@@ -61,11 +61,13 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
             publish(ChatState(ChatPhase.HOME, status = "Questo codice non è un invito AnonymChat valido."))
             return
         }
-        start(invitation, SecureSession.Role.GUEST)
+        start(invitation, SecureSession.Role.GUEST, tor)
     }
 
-    private fun start(invitation: Invitation, role: SecureSession.Role) {
+    private fun start(invitation: Invitation, role: SecureSession.Role, tor: Boolean) {
         val creator = role == SecureSession.Role.CREATOR
+        // An onion relay is reachable only through Tor, so the choice is made for the user.
+        val viaTor = tor || isOnionEndpoint(invitation.endpoint)
         val token = if (creator) encodeBase64(randomBytes(32)) else invitation.guestToken
         val qr = if (creator) invitation.encode() else null
         val crypto = try {
@@ -76,9 +78,12 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
         } finally {
             invitation.secret.fill(0)
         }
-        val session = Room(RelayClient(invitation.endpoint, invitation.room, token), crypto)
+        val session = Room(RelayClient(invitation.endpoint, invitation.room, token, viaTor), crypto)
         room = session
-        publish(ChatState(ChatPhase.CONNECTING, status = "Connessione al server…"))
+        publish(ChatState(
+            ChatPhase.CONNECTING,
+            status = if (viaTor) "Connessione tramite Tor…" else "Connessione al server…"
+        ))
         expiryJob = scope.launch {
             delay(invitation.remainingMillis(System.currentTimeMillis()))
             if (room === session && state.phase != ChatPhase.ACTIVE) end(EXPIRED)
@@ -177,13 +182,14 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
     }
 
     private fun retryable(error: IOException): Boolean = when (error) {
-        is SSLException -> false
+        is SSLException, is TorUnavailableException -> false
         is RelayHttpException -> error.status == 429 || error.status in 500..599
         else -> true
     }
 
     private fun errorMessage(error: Exception): String = when (error) {
         is GeneralSecurityException -> "Verifica della cifratura fallita. La chat è stata chiusa."
+        is TorUnavailableException -> "Tor non è attivo. Apri Orbot, avvialo e riprova."
         is SSLException -> "Verifica il certificato HTTPS del server."
         is RelayHttpException -> when (error.status) {
             404, 410 -> "La chat è stata chiusa o l’invito è scaduto."

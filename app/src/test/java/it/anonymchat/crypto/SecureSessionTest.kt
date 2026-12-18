@@ -155,6 +155,19 @@ class SecureSessionTest {
         }
     }
 
+    @Test
+    fun padsEveryMessageToOneFixedSize() = withConnectedPeers { creator, guest ->
+        val messages = listOf("a", "ciao, come stai?", "x".repeat(SecureSession.MAX_MESSAGE_BYTES))
+        for (message in messages) {
+            val packet = guest.encrypt(message)
+            assertEquals(SecureSession.PACKET_BYTES, packet.size)
+            assertEquals(message, creator.decrypt(packet))
+        }
+        assertEquals(2 + 4096 + 16, SecureSession.PACKET_BYTES)
+        val packet = guest.encrypt("ciao")
+        assertThrows(GeneralSecurityException::class.java) { creator.decrypt(packet.copyOf(packet.size - 1)) }
+    }
+
     private fun withConnectedPeers(operation: (SecureSession, SecureSession) -> Unit) = withPeers { creator, guest ->
         val response = requireNotNull(creator.receiveHandshake(guest.startHandshake()))
         creator.receiveHandshake(requireNotNull(guest.receiveHandshake(response)))

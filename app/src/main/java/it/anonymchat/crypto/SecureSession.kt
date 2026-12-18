@@ -16,7 +16,7 @@ class SecureSession(private val role: Role, roomId: ByteArray, psk: ByteArray) :
     private var stage = if (role == Role.GUEST) Stage.GUEST_START else Stage.HELLO
     private var handshake: NoiseHandshake? = run {
         require(roomId.size == 16 && psk.size == 32)
-        NoiseHandshake("AnonymChat/room/v1".toByteArray(Charsets.US_ASCII) + roomId, psk)
+        NoiseHandshake("AnonymChat/room/v2".toByteArray(Charsets.US_ASCII) + roomId, psk)
     }
     private var guestEphemeral: KeyPair? = null
     private var sender: NoiseCipher? = null
@@ -86,7 +86,16 @@ class SecureSession(private val role: Role, roomId: ByteArray, psk: ByteArray) :
         if (bytes.hasArray()) bytes.array().fill(0)
         try {
             requireSecure(plaintext.size <= MAX_MESSAGE_BYTES, "Message size is out of bounds")
-            return authenticate { checkNotNull(sender).encrypt(plaintext) }
+            // Every message is padded to one fixed size, so the relay cannot infer its length.
+            val frame = ByteArray(FRAME_BYTES)
+            try {
+                frame[0] = (plaintext.size ushr 8).toByte()
+                frame[1] = plaintext.size.toByte()
+                plaintext.copyInto(frame, LENGTH_BYTES)
+                return authenticate { checkNotNull(sender).encrypt(frame) }
+            } finally {
+                frame.fill(0)
+            }
         } finally {
             plaintext.fill(0)
         }
@@ -96,12 +105,18 @@ class SecureSession(private val role: Role, roomId: ByteArray, psk: ByteArray) :
     fun decrypt(packet: ByteArray): String {
         requireSecure(isReady, "Session is unavailable")
         return authenticate {
-            requireSecure(packet.size in TAG_BYTES + 1..TAG_BYTES + MAX_MESSAGE_BYTES, "Invalid message size")
-            val plaintext = checkNotNull(receiver).decrypt(packet)
+            requireSecure(packet.size == PACKET_BYTES, "Invalid message size")
+            val frame = checkNotNull(receiver).decrypt(packet)
             try {
-                utf8 { Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(plaintext)).toString() }
+                val length = ((frame[0].toInt() and 0xff) shl 8) or (frame[1].toInt() and 0xff)
+                requireSecure(length in 1..MAX_MESSAGE_BYTES, "Invalid message length")
+                val end = LENGTH_BYTES + length
+                for (index in end until frame.size) requireSecure(frame[index] == 0.toByte(), "Invalid padding")
+                utf8 {
+                    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(frame, LENGTH_BYTES, length)).toString()
+                }
             } finally {
-                plaintext.fill(0)
+                frame.fill(0)
             }
         }
     }
@@ -147,6 +162,9 @@ class SecureSession(private val role: Role, roomId: ByteArray, psk: ByteArray) :
 
     companion object {
         const val MAX_MESSAGE_BYTES = 4096
+        private const val LENGTH_BYTES = 2
+        const val FRAME_BYTES = LENGTH_BYTES + MAX_MESSAGE_BYTES
+        const val PACKET_BYTES = FRAME_BYTES + TAG_BYTES
 
         private fun newEphemeral(): KeyPair = KeyPairGenerator.getInstance("XDH").run {
             // Android's Conscrypt selects X25519 by size and does not accept NamedParameterSpec.

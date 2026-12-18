@@ -2,8 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('anonymChat', {
   getState: () => ipcRenderer.invoke('chat:get-state'),
-  create: (endpoint) => ipcRenderer.invoke('chat:create', endpoint),
-  join: (invite) => ipcRenderer.invoke('chat:join', invite),
+  create: (endpoint, options) => ipcRenderer.invoke('chat:create', endpoint, options),
+  join: (invite, options) => ipcRenderer.invoke('chat:join', invite, options),
   send: (text) => ipcRenderer.invoke('chat:send', text),
   close: () => ipcRenderer.invoke('chat:close'),
   readQrImage: () => ipcRenderer.invoke('chat:read-qr-image'),

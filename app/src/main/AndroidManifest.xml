@@ -10,6 +10,7 @@
         android:icon="@drawable/anonymchat_hood"
         android:label="AnonymChat"
         android:theme="@style/Theme.AnonymChat"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"

@@ -34,7 +34,7 @@ test('QR invitations use the Android six-part format and preserve secret bytes',
     secret: Buffer.alloc(32, 3),
     issuedAt: 1_700_000_000_000,
   };
-  const kotlinFormat = `anonymchat-v1:aHR0cHM6Ly9yZWxheS5leGFtcGxl:${fixed.room}:${fixed.guestToken}:${fixed.issuedAt}:${fixed.secret.toString('base64url')}`;
+  const kotlinFormat = `anonymchat-v2:aHR0cHM6Ly9yZWxheS5leGFtcGxl:${fixed.room}:${fixed.guestToken}:${fixed.issuedAt}:${fixed.secret.toString('base64url')}`;
   assert.equal(encodeInvitation(fixed), kotlinFormat);
   assert.deepEqual(parseInvitation(kotlinFormat, fixed.issuedAt), fixed);
 });

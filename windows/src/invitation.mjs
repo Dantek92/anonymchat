@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 
 export const INVITATION_LIFETIME_MS = 300_000;
 const CLOCK_SKEW_MS = 30_000;
-const PREFIX = 'anonymchat-v1';
+const PREFIX = 'anonymchat-v2';
+const ONION_HOST = /^[a-z2-7]{56}\.onion$/;
 
 export class InvitationExpiredError extends Error {
   constructor() {
@@ -24,16 +25,26 @@ export function decodeBase64url(value, expectedBytes) {
   return bytes;
 }
 
+export function isOnionEndpoint(endpoint) {
+  try {
+    return ONION_HOST.test(new URL(endpoint).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeEndpoint(value) {
   if (typeof value !== 'string' || value.length > 240 || !/^[\x21-\x7e]+$/.test(value)) {
     throw new TypeError('Inserisci un indirizzo HTTPS valido.');
   }
   // Require a root URL before parsing, because URL normalizes paths such as /a/..
-  const match = /^https:\/\/([^/?#]+)\/?$/i.exec(value);
-  if (!match || /[@\\%]/.test(match[1])) throw new TypeError('Inserisci un indirizzo HTTPS valido.');
+  const match = /^(https?):\/\/([^/?#]+)\/?$/i.exec(value);
+  if (!match || /[@\\%]/.test(match[2])) throw new TypeError('Inserisci un indirizzo HTTPS valido.');
   const url = new URL(value);
-  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password
-    || (url.port && Number(url.port) < 1)) {
+  // Plain HTTP is accepted only for Tor onion services, whose addresses authenticate and encrypt the link.
+  const onion = ONION_HOST.test(url.hostname);
+  if (!(url.protocol === 'https:' || (url.protocol === 'http:' && onion)) || !url.hostname
+    || url.username || url.password || (url.port && Number(url.port) < 1)) {
     throw new TypeError('Inserisci un indirizzo HTTPS valido.');
   }
   return url.origin;

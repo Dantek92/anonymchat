@@ -18,15 +18,24 @@ internal fun decodeBase64(value: String): ByteArray {
     return bytes
 }
 
+private val ONION_HOST = Regex("^[a-z2-7]{56}\\.onion$")
+
+internal fun isOnionEndpoint(endpoint: String): Boolean =
+    runCatching { ONION_HOST.matches(URI(endpoint).host.orEmpty()) }.getOrDefault(false)
+
+/** Accepts an HTTPS root URL, or a plain HTTP root URL for a Tor onion service. */
 internal fun httpsEndpoint(value: String): String {
     require(value.length <= 240)
     val uri = URI(value)
-    require(uri.scheme.equals("https", ignoreCase = true))
-    require(uri.host != null && uri.rawUserInfo == null)
+    val scheme = uri.scheme?.lowercase()
+    val host = uri.host?.lowercase()
+    require(host != null && uri.rawUserInfo == null)
+    // Onion addresses authenticate and encrypt the link inside Tor, so they do not need TLS.
+    require(scheme == "https" || (scheme == "http" && ONION_HOST.matches(host)))
     require(uri.port == -1 || uri.port in 1..65535)
     require(uri.rawPath.isEmpty() || uri.rawPath == "/")
     require(uri.rawQuery == null && uri.rawFragment == null)
-    return "https://${uri.host}" + if (uri.port == -1) "" else ":${uri.port}"
+    return "$scheme://${if (scheme == "https") uri.host else host}" + if (uri.port == -1) "" else ":${uri.port}"
 }
 
 internal class Invitation(
@@ -50,7 +59,7 @@ internal class Invitation(
 
     companion object {
         const val LIFETIME_MILLIS = 300_000L
-        private const val PREFIX = "anonymchat-v1"
+        private const val PREFIX = "anonymchat-v2"
         private const val CLOCK_SKEW_MILLIS = 30_000L
 
         fun parse(value: String, now: Long): Invitation {

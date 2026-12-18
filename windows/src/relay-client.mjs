@@ -1,5 +1,7 @@
+import http from 'node:http';
 import https from 'node:https';
-import { decodeBase64url, normalizeEndpoint } from './invitation.mjs';
+import { decodeBase64url, isOnionEndpoint, normalizeEndpoint } from './invitation.mjs';
+import { TorConnector } from './tor.mjs';
 
 const MAX_PAYLOAD_LENGTH = 8192;
 const MAX_POLL_BYTES = 600 * 1024;
@@ -37,13 +39,12 @@ function request(method, url, body, signal, poll = false) {
     let response;
     let completed = false;
     let timer;
-    const outgoing = https.request(url.address, {
-      method,
-      headers,
-      signal,
-      maxHeaderSize: 4096,
-      minVersion: 'TLSv1.2',
-    });
+    const target = new URL(url.address);
+    const options = { method, headers, signal, maxHeaderSize: 4096, minVersion: 'TLSv1.2' };
+    // Through Tor the relay sees a Tor exit or an onion circuit, never this computer's IP address.
+    if (url.tor) options.createConnection = url.tor.createConnection(target);
+    else if (target.protocol !== 'https:') throw new TypeError('Connessione non cifrata rifiutata.');
+    const outgoing = (target.protocol === 'https:' ? https : http).request(target, options);
 
     function finish(error, value) {
       if (completed) return;
@@ -107,7 +108,7 @@ function request(method, url, body, signal, poll = false) {
       error.name = 'TimeoutError';
       error.code = 'ETIMEDOUT';
       finish(error);
-    }, poll ? 30_000 : 8000);
+    }, url.tor ? 60_000 : poll ? 30_000 : 8000);
     timer.unref();
     outgoing.end(bytes);
   });
@@ -118,14 +119,18 @@ export class RelayClient {
   #roomUrl;
   #room;
   #token;
+  #tor;
 
-  constructor(endpoint, room, token) {
+  constructor(endpoint, room, token, { tor = false, torConnector } = {}) {
     decodeBase64url(room, 16);
     decodeBase64url(token, 32);
-    this.#roomsUrl = `${normalizeEndpoint(endpoint)}/v1/rooms`;
+    const origin = normalizeEndpoint(endpoint);
+    if (isOnionEndpoint(origin) && !tor) throw new TypeError('Gli indirizzi .onion richiedono Tor.');
+    this.#roomsUrl = `${origin}/v1/rooms`;
     this.#roomUrl = `${this.#roomsUrl}/${room}`;
     this.#room = room;
     this.#token = token;
+    this.#tor = tor ? (torConnector ?? new TorConnector()) : null;
   }
 
   async create(guestToken, signal) {
@@ -134,6 +139,7 @@ export class RelayClient {
     await this.#mutate('POST', {
       address: this.#roomsUrl,
       create: true,
+      tor: this.#tor,
     }, { room: this.#room, creatorToken: this.#token, guestToken }, signal);
   }
 
@@ -179,7 +185,7 @@ export class RelayClient {
   }
 
   #address(path) {
-    return { address: `${this.#roomUrl}${path}`, token: this.#token };
+    return { address: `${this.#roomUrl}${path}`, token: this.#token, tor: this.#tor };
   }
 
   async #mutate(method, url, body, signal) {
