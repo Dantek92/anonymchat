@@ -77,11 +77,18 @@
           "Name": "AnonymChat",
           "Comment": "Chat privata end-to-end"
         }
-      }
+      },
+      "syncDesktopName": true
     },
     "deb": {
       "artifactName": "AnonymChat-${version}-Linux-${arch}.${ext}"
-    }
+    },
+    "publish": null
   },
-  "homepage": "https://github.com/Dantek92/anonymchat"
+  "homepage": "https://github.com/Dantek92/anonymchat",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dantek92/anonymchat.git"
+  },
+  "desktopName": "anonymchat.desktop"
 }

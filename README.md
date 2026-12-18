@@ -1,8 +1,8 @@
 # AnonymChat
 
-App Android e Windows in italiano per chat testuali 1:1 senza account. Una persona crea un invito QR e l’altra lo inquadra nell’app. Il QR scade dopo cinque minuti e va mostrato direttamente alla persona con cui si vuole chattare.
+App Android, Windows, Mac e Linux in italiano per chat testuali 1:1 senza account. Una persona crea un invito QR e l’altra lo inquadra nell’app. Il QR scade dopo cinque minuti e va mostrato direttamente alla persona con cui si vuole chattare.
 
-La versione Windows si trova nella cartella [windows](windows/README.md). Include la lettura del QR dalla webcam, da un’immagine o da un invito incollato.
+La versione desktop (Windows, Mac e Linux, anche Raspberry Pi a 64 bit) si trova nella cartella [windows](windows/README.md). Le build pronte sono nella pagina Releases del repository. Include la lettura del QR dalla webcam, da un’immagine o da un invito incollato.
 
 ## Compilazione e avvio
 
@@ -17,6 +17,7 @@ La versione Windows si trova nella cartella [windows](windows/README.md). Includ
 - **Relay .onion.** Pubblicando il relay come servizio onion ([istruzioni](relay/README.md#massima-privacy-relay-come-servizio-onion-di-tor)) nessuno conosce gli IP dei partecipanti né quello del server.
 - **Messaggi a dimensione fissa.** Ogni messaggio cifrato occupa sempre 4.114 byte, quindi il relay non può dedurne la lunghezza.
 - **Nessuna traccia locale.** Su Windows il profilo di Chromium vive in una cartella temporanea cancellata alla chiusura, e un invito incollato viene tolto dagli appunti.
+- **Link d’invito.** Se non potete vedervi, il relay genera un link monouso da condividere. La chiave resta dopo il `#` e il server non la riceve mai.
 - Dentro l’app, il pulsante **Guida: come usarla al massimo** spiega come configurare tutto.
 
 Il formato dell’invito è passato a `anonymchat-v2`: aggiorna tutte le app alla stessa versione.

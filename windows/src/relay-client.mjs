@@ -143,6 +143,38 @@ export class RelayClient {
     }, { room: this.#room, creatorToken: this.#token, guestToken }, signal);
   }
 
+  /** Asks the relay for a one-shot link code. Old relays without links answer 404. */
+  async createLink(guestToken, issuedAt, signal) {
+    decodeBase64url(guestToken, 32);
+    if (!Number.isSafeInteger(issuedAt)) throw new TypeError('Data dell’invito non valida.');
+    const result = await request('POST', this.#address('/link'), { guestToken, issuedAt }, signal);
+    if (!hasExactKeys(result, ['link']) || typeof result.link !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(result.link)) {
+      throw new RelayProtocolError();
+    }
+    return result.link;
+  }
+
+  /** Turns a link code back into the room and guest token. */
+  static async resolveLink(endpoint, code, { tor = false, torConnector, signal } = {}) {
+    if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(code)) throw new TypeError('Link non valido.');
+    const origin = normalizeEndpoint(endpoint);
+    if (isOnionEndpoint(origin) && !tor) throw new TypeError('Gli indirizzi .onion richiedono Tor.');
+    const result = await request('GET', {
+      address: `${origin}/v1/links/${code}`,
+      tor: tor ? (torConnector ?? new TorConnector()) : null,
+    }, undefined, signal);
+    if (!hasExactKeys(result, ['room', 'guestToken', 'issuedAt']) || !Number.isSafeInteger(result.issuedAt)) {
+      throw new RelayProtocolError();
+    }
+    try {
+      decodeBase64url(result.room, 16);
+      decodeBase64url(result.guestToken, 32);
+    } catch {
+      throw new RelayProtocolError();
+    }
+    return { room: result.room, guestToken: result.guestToken, issuedAt: result.issuedAt };
+  }
+
   async join(signal) {
     await this.#mutate('POST', this.#address('/join'), {}, signal);
   }

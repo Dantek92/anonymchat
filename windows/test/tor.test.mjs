@@ -112,3 +112,46 @@ test('reports Tor as unavailable when no proxy listens', async () => {
   const connector = new TorConnector({ ports: [port] });
   await assert.rejects(connector.connect('example.org', 443), TorUnavailableError);
 });
+
+test('a server-generated link opens an end-to-end encrypted chat', async (t) => {
+  const { ChatController } = await import('../src/chat-controller.mjs');
+  const tor = await fakeTor(t, await relay(t));
+  const options = (extra = {}) => ({ ...extra, torConnector: new TorConnector({ ports: [tor.port] }) });
+  function peer() {
+    const states = [];
+    let notify = () => {};
+    const controller = new ChatController((state) => { states.push(state); notify(); }, {
+      relayFactory: (endpoint, room, token, extra) => new RelayClient(endpoint, room, token, options(extra)),
+      resolveLink: (endpoint, code, extra) => RelayClient.resolveLink(endpoint, code, options(extra)),
+    });
+    const until = (predicate) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Timed out: ${JSON.stringify(states.at(-1))}`)), 15_000);
+      notify = () => {
+        if (predicate(states.at(-1))) { clearTimeout(timer); notify = () => {}; resolve(states.at(-1)); }
+      };
+      notify();
+    });
+    t.after(() => controller.shutdown());
+    return { controller, until, states };
+  }
+
+  const creator = peer();
+  const guest = peer();
+  creator.controller.create(ONION);
+  const waiting = await creator.until((state) => state?.phase === 'waiting');
+  assert.match(waiting.link, new RegExp(`^${ONION}/j/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{43}$`));
+  const fragment = waiting.link.split('#')[1];
+  assert.ok(tor.seen.every((record) => !JSON.stringify(record).includes(fragment)));
+
+  await guest.controller.join(waiting.link);
+  await guest.until((state) => state?.phase === 'active');
+  await creator.until((state) => state?.phase === 'active');
+  await guest.controller.send('ciao dal link');
+  const received = await creator.until((state) => state?.messages.length === 1);
+  assert.equal(received.messages[0].text, 'ciao dal link');
+
+  const late = peer();
+  await late.controller.join(waiting.link);
+  const refused = await late.until((state) => state?.phase === 'home' && state.status);
+  assert.match(refused.status, /già stato usato|scaduto/);
+});

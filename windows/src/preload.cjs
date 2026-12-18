@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('anonymChat', {
   join: (invite, options) => ipcRenderer.invoke('chat:join', invite, options),
   send: (text) => ipcRenderer.invoke('chat:send', text),
   close: () => ipcRenderer.invoke('chat:close'),
+  copyLink: () => ipcRenderer.invoke('chat:copy-link'),
   readQrImage: () => ipcRenderer.invoke('chat:read-qr-image'),
   onState: (listener) => {
     if (typeof listener !== 'function') throw new TypeError('Invalid listener');

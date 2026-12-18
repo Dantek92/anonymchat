@@ -1,6 +1,11 @@
 package it.anonymchat
 
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Intent
+import android.os.PersistableBundle
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -63,6 +68,7 @@ class MainActivity : ComponentActivity() {
     private var dialog: AlertDialog? = null
     private var scanning = false
     private var useTor = false
+    private var copiedLink: String? = null
 
     private val scanner = registerForActivityResult(ScanContract()) { result ->
         scanning = false
@@ -133,6 +139,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun render(state: ChatState) {
+        if (state.phase != ChatPhase.WAITING) copiedLink?.let { link ->
+            // Once the chat starts, or ends, a copied link is useless: take it out of the clipboard.
+            forgetClipboard(link)
+            copiedLink = null
+        }
         if (phase != state.phase) {
             dialog?.dismiss()
             dialog = null
@@ -159,7 +170,7 @@ class MainActivity : ComponentActivity() {
             val slot = checkNotNull(qrSlot)
             slot.removeAllViews()
             displayedInvite = state.invite
-            state.invite?.let { buildInvite(slot, it) }
+            state.invite?.let { buildInvite(slot, it, state.link) }
         }
         if (state.phase == ChatPhase.ACTIVE) {
             val delivered = state.messages.size > renderedMessages.size &&
@@ -200,6 +211,7 @@ class MainActivity : ComponentActivity() {
         body.addView(orDivider(), row(top = 14))
         body.addView(action(R.string.ui_scan, primary = false, icon = R.drawable.ic_private_scan, click = ::scanInvite),
             row(top = 14))
+        body.addView(action(R.string.ui_open_link, primary = false, click = ::openLink), row(top = 12))
         body.addView(Switch(this).apply {
             setText(R.string.ui_tor)
             textSize = 15f
@@ -239,7 +251,7 @@ class MainActivity : ComponentActivity() {
         body.addView(action(R.string.ui_cancel, primary = false) { controller.close() }, row(top = 20))
     }
 
-    private fun buildInvite(slot: FrameLayout, invitation: String) {
+    private fun buildInvite(slot: FrameLayout, invitation: String, link: String?) {
         val card = card()
         card.addView(label(R.string.ui_invite, 20, bold = true, heading = true))
         val qr = InvitationQrView(this, invitation).apply {
@@ -250,6 +262,12 @@ class MainActivity : ComponentActivity() {
             topMargin = dp(16)
         })
         card.addView(label(R.string.ui_qr_safety, 15, R.color.app_muted), row(top = 16))
+        if (link != null) {
+            card.addView(label(R.string.ui_link_title, 15, bold = true), row(top = 20))
+            card.addView(action(R.string.ui_share_link) { shareLink(link) }, row(top = 10))
+            card.addView(action(R.string.ui_copy_link, primary = false) { copyLink(link) }, row(top = 10))
+            card.addView(label(R.string.ui_link_safety, 13, R.color.app_muted), row(top = 10))
+        }
         slot.addView(card)
     }
 
@@ -395,6 +413,75 @@ class MainActivity : ComponentActivity() {
             if (isOnionEndpoint(normalized)) useTor = true
             setup.dismiss()
             controller.create(endpoint, useTor)
+        }
+        dialog = setup
+        setup.window?.apply {
+            addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        setup.show()
+        input.requestFocus()
+        setup.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submit() }
+        input.setOnEditorActionListener { _, id, _ ->
+            if (id != EditorInfo.IME_ACTION_GO) return@setOnEditorActionListener false
+            submit()
+            true
+        }
+    }
+
+    private fun shareLink(link: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, link)
+        }
+        startActivity(Intent.createChooser(send, getString(R.string.ui_share_link)))
+    }
+
+    private fun copyLink(link: String) {
+        val clip = ClipData.newPlainText(getString(R.string.ui_link_title), link).apply {
+            // Android 13 hides sensitive clips from the copy preview and keyboard suggestions.
+            description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        }
+        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+        copiedLink = link
+    }
+
+    private fun forgetClipboard(text: String) {
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+        runCatching {
+            val current = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+            if (current?.trim() == text.trim()) clipboard.clearPrimaryClip()
+        }
+    }
+
+    private fun openLink() {
+        if (dialog?.isShowing == true) return
+        val contents = column().apply { setPadding(dp(24), dp(10), dp(24), dp(8)) }
+        val input = input(R.string.ui_link_hint).apply {
+            id = View.generateViewId()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        }
+        contents.addView(label(R.string.ui_link_label, 14, R.color.app_muted).apply { labelFor = input.id })
+        contents.addView(input, row(top = 8))
+        val setup = AlertDialog.Builder(this)
+            .setTitle(R.string.ui_open_link)
+            .setView(contents)
+            .setNegativeButton(R.string.ui_cancel, null)
+            .setPositiveButton(R.string.ui_open, null)
+            .create()
+        fun submit() {
+            val value = input.text.toString().trim()
+            if (!isInvitationLink(value) && !value.startsWith("anonymchat-v2:")) {
+                input.error = getString(R.string.ui_invalid_link)
+                return
+            }
+            input.text.clear()
+            forgetClipboard(value)
+            setup.dismiss()
+            controller.join(value, useTor)
         }
         dialog = setup
         setup.window?.apply {

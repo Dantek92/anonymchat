@@ -33,6 +33,7 @@ internal class RelayClient(
         Proxy.NO_PROXY
     }
 
+    private val baseUrl = endpoint
     private val roomsUrl = "$endpoint/v1/rooms"
     private val roomUrl = "$roomsUrl/$room"
 
@@ -41,6 +42,25 @@ internal class RelayClient(
             .put("room", room)
             .put("creatorToken", token)
             .put("guestToken", guestToken), useToken = false)
+    }
+
+    /** Asks the relay for a one-shot link code. Old relays without links answer 404. */
+    fun createLink(guestToken: String, issuedAt: Long): String {
+        val response = JSONObject(request("POST", "$roomUrl/link", JSONObject()
+            .put("guestToken", guestToken)
+            .put("issuedAt", issuedAt)))
+        val code = response.getString("link")
+        require(response.length() == 1 && Regex("^[A-Za-z0-9_-]{22}$").matches(code))
+        return code
+    }
+
+    fun resolveLink(code: String): ResolvedLink {
+        require(Regex("^[A-Za-z0-9_-]{22}$").matches(code))
+        val response = JSONObject(request("GET", "$baseUrl/v1/links/$code", useToken = false))
+        require(response.length() == 3)
+        val resolved = ResolvedLink(response.getString("room"), response.getString("guestToken"), response.getLong("issuedAt"))
+        require(decodeBase64(resolved.room).size == 16 && decodeBase64(resolved.guestToken).size == 32)
+        return resolved
     }
 
     fun join() {
@@ -121,6 +141,12 @@ internal class RelayClient(
         }
     }
 }
+
+internal class ResolvedLink(val room: String, val guestToken: String, val issuedAt: Long)
+
+/** Turns a link code back into the room and guest token, without any room credentials. */
+internal fun resolveLink(endpoint: String, code: String, tor: Boolean): ResolvedLink =
+    RelayClient(endpoint, encodeBase64(randomBytes(16)), encodeBase64(randomBytes(32)), tor).resolveLink(code)
 
 internal class RelayPacket(val sequence: Long, val bytes: ByteArray)
 

@@ -54,6 +54,14 @@
               <span class="icon icon-lock" aria-hidden="true"></span>
               <p>Mostra questo codice solo alla persona<br>con cui vuoi parlare.</p>
             </div>
+            <div id="link-panel" class="link-panel" hidden>
+              <p class="link-label">Oppure invia un link generato dal server</p>
+              <div class="link-row">
+                <code id="invite-link" class="invite-link"></code>
+                <button id="copy-link-button" class="button button-outline" type="button">Copia link</button>
+              </div>
+              <p class="link-note">Il link funziona una sola volta. Invialo solo su un canale di cui ti fidi: chi lo apre per primo entra nella chat.</p>
+            </div>
             <p class="invite-lifetime">L’invito scade dopo 5 minuti.</p>
           </div>
           <div id="pairing-progress" class="pairing-progress" role="status">
@@ -149,9 +157,9 @@
           <button id="image-button" class="button button-outline" type="button">Apri immagine QR</button>
         </div>
         <details id="paste-details" class="paste-details">
-          <summary>Incolla un invito</summary>
+          <summary>Incolla un invito o un link</summary>
           <form id="invite-form" autocomplete="off">
-            <label class="field-label" for="invite-input">Codice dell’invito AnonymChat</label>
+            <label class="field-label" for="invite-input">Link o codice dell’invito AnonymChat</label>
             <textarea id="invite-input" class="text-input invite-input" rows="2" maxlength="560" spellcheck="false" autocomplete="off" aria-describedby="scan-status" required></textarea>
             <button id="invite-submit" class="button button-outline" type="submit">Apri la chat</button>
           </form>
@@ -179,6 +187,7 @@
           <li><strong>Usa Tor per nascondere il tuo IP.</strong> Scarica Tor Browser da torproject.org (Windows, Mac e Linux), aprilo e lascialo aperto. Su Linux e Raspberry Pi puoi anche installare il servizio Tor con <code>sudo apt install tor</code>. Poi spunta <em>Collegati tramite Tor</em> quando crei o apri un invito. Senza Tor il server vede il tuo indirizzo IP.</li>
           <li><strong>Preferisci un server .onion.</strong> Con un relay pubblicato come servizio onion né il server né chi controlla la rete sanno chi sta parlando. L’invito lo indica e Tor si attiva da solo.</li>
           <li><strong>Scambia il QR di persona.</strong> Mostralo faccia a faccia o in videochiamata. Non inviarlo per email, chat o screenshot: chi ha una copia dell’invito prima di te può entrare al tuo posto. Scade dopo 5 minuti.</li>
+          <li><strong>Link d’invito.</strong> Se non potete vedervi, invia il link generato dal server: funziona una volta sola e scade dopo 5 minuti. La chiave di cifratura sta dopo il simbolo # e il server non la riceve mai. Usa comunque un canale fidato, perché chi apre il link per primo entra nella chat. Per aprirlo, scegli <em>Scansiona il QR</em> › <em>Incolla un invito o un link</em>.</li>
           <li><strong>Chiudi la chat quando hai finito.</strong> Nulla viene salvato su disco: i messaggi esistono solo in memoria e spariscono alla chiusura. Il server cancella la stanza e i pacchetti.</li>
           <li><strong>Tieni pulito il computer.</strong> Aggiorna il sistema, usa una password di accesso e non installare programmi sconosciuti. Se incolli un invito, disattiva la cronologia degli appunti (su Windows Win + V, su Mac e Linux eventuali gestori degli appunti): l’app svuota gli appunti, ma una cronologia può conservarne una copia.</li>
           <li><strong>Cosa resta visibile.</strong> Tutti i messaggi hanno la stessa dimensione cifrata, quindi il server non ne conosce né il contenuto né la lunghezza. Vede però quando e quanti messaggi passano. Nessun sistema offre una sicurezza assoluta: un dispositivo compromesso o una persona che guarda lo schermo restano un rischio.</li>

@@ -1,11 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { SecureSession } from './crypto.mjs';
-import { createInvitation, encodeInvitation, isOnionEndpoint, parseInvitation } from './invitation.mjs';
+import {
+  createInvitation, encodeInvitation, encodeLink, isInvitationLink, isOnionEndpoint, parseInvitation, parseLink,
+} from './invitation.mjs';
 import { RelayClient, RelayHttpError } from './relay-client.mjs';
 
 const homeState = (status = null) => ({
-  phase: 'home', invite: null, messages: [], status, sending: false
+  phase: 'home', invite: null, link: null, messages: [], status, sending: false
 });
 const RECONNECTING = 'Connessione interrotta. Riconnessione…';
 
@@ -37,9 +39,17 @@ export class ChatController {
   #relayFactory;
   #cleanups = new Set();
 
-  constructor(onState, { relayFactory = (...args) => new RelayClient(...args) } = {}) {
+  #resolveLink;
+  #joining = false;
+  #generation = 0;
+
+  constructor(onState, {
+    relayFactory = (...args) => new RelayClient(...args),
+    resolveLink = (...args) => RelayClient.resolveLink(...args),
+  } = {}) {
     this.#onState = onState;
     this.#relayFactory = relayFactory;
+    this.#resolveLink = resolveLink;
   }
 
   getState() {
@@ -59,7 +69,8 @@ export class ChatController {
   }
 
   join(value, { tor = false } = {}) {
-    if (this.#current) return;
+    if (this.#current || this.#joining) return undefined;
+    if (isInvitationLink(value)) return this.#joinLink(value, tor);
     let invitation;
     try {
       invitation = parseInvitation(value.trim());
@@ -69,6 +80,41 @@ export class ChatController {
       return;
     }
     this.#start(invitation, 'guest', tor);
+    return undefined;
+  }
+
+  async #joinLink(value, tor) {
+    let link;
+    try {
+      link = parseLink(value);
+    } catch {
+      this.#publish(homeState('Questo link non è un invito AnonymChat valido.'));
+      return;
+    }
+    const viaTor = Boolean(tor) || isOnionEndpoint(link.endpoint);
+    this.#joining = true;
+    const generation = ++this.#generation;
+    this.#publish({ ...homeState(viaTor ? 'Apertura del link tramite Tor…' : 'Apertura del link…'), phase: 'connecting' });
+    let invitation;
+    try {
+      const resolved = await this.#retry(() => this.#resolveLink(link.endpoint, link.code, { tor: viaTor }));
+      // Re-encode and parse, so a link passes exactly the same checks as a QR code, expiry included.
+      invitation = parseInvitation(encodeInvitation({ endpoint: link.endpoint, ...resolved, secret: link.secret }));
+    } catch (error) {
+      if (generation !== this.#generation) return;
+      this.#publish(homeState(error instanceof RelayHttpError && error.status === 404
+        ? 'Il link è scaduto o è già stato usato. Chiedi un nuovo invito.' : messageFor(error)));
+      return;
+    } finally {
+      link.secret.fill(0);
+      this.#joining = false;
+    }
+    // The user may have cancelled while the link was being resolved.
+    if (generation !== this.#generation) {
+      invitation.secret.fill(0);
+      return;
+    }
+    this.#start(invitation, 'guest', viaTor);
   }
 
   #start(invitation, role, tor) {
@@ -76,6 +122,8 @@ export class ChatController {
     const viaTor = Boolean(tor) || isOnionEndpoint(invitation.endpoint);
     let crypto;
     const invite = role === 'creator' ? encodeInvitation(invitation) : null;
+    // The link secret must be copied before the invitation secret is wiped below.
+    const linkSecret = role === 'creator' ? Buffer.from(invitation.secret) : null;
     try {
       crypto = new SecureSession(role, Buffer.from(invitation.room, 'base64url'), invitation.secret);
     } catch {
@@ -101,6 +149,9 @@ export class ChatController {
       }
     }, Math.max(0, Math.min(300_000, invitation.issuedAt + 300_000 - Date.now())));
     room.startup = this.#open(room, invitation.guestToken, role);
+    room.link = role === 'creator'
+      ? { endpoint: invitation.endpoint, guestToken: invitation.guestToken, issuedAt: invitation.issuedAt, secret: linkSecret }
+      : null;
     this.#run(room, invite, role).catch(() => {
       if (this.#current === room) this.close('La chat è stata interrotta. Crea un nuovo invito.');
     });
@@ -118,10 +169,27 @@ export class ChatController {
       if (this.#current !== room) return;
       if (role === 'guest') await this.#post(room, room.crypto.startHandshake());
       if (this.#current !== room) return;
-      this.#publish({ ...homeState(), phase: 'waiting', invite });
+      const link = await this.#link(room);
+      if (this.#current !== room) return;
+      this.#publish({ ...homeState(), phase: 'waiting', invite, link });
       await this.#receive(room);
     } catch (error) {
       if (this.#current === room) this.close(messageFor(error));
+    }
+  }
+
+  async #link(room) {
+    const details = room.link;
+    if (!details) return null;
+    room.link = null;
+    try {
+      const code = await room.relay.createLink(details.guestToken, details.issuedAt, room.abort.signal);
+      return encodeLink(details.endpoint, code, details.secret);
+    } catch {
+      // Relays without link support still work with the QR code.
+      return null;
+    } finally {
+      details.secret.fill(0);
     }
   }
 
@@ -202,11 +270,13 @@ export class ChatController {
   }
 
   close(status = null) {
+    this.#generation++;
     const room = this.#current;
     this.#current = null;
     this.#publish(homeState(status));
     if (!room) return Promise.resolve();
     clearTimeout(room.timer);
+    room.link?.secret.fill(0);
     room.abort.abort();
     room.crypto.close();
     const cleanup = (async () => {

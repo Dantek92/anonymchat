@@ -42,4 +42,20 @@ class InvitationTest {
         assertThrows(IllegalArgumentException::class.java) { RelayClient(onion, room, token) }
         RelayClient(onion, room, token, tor = true)
     }
+
+    @Test
+    fun linksKeepTheSecretInTheFragment() {
+        val secret = ByteArray(32) { 7 }
+        val code = "A".repeat(22)
+        val link = encodeLink("https://relay.example", code, secret)
+        assertEquals("https://relay.example/j/$code#${encodeBase64(secret)}", link)
+        assertTrue(isInvitationLink(link))
+        val parsed = parseLink(link)
+        assertEquals("https://relay.example", parsed.endpoint)
+        assertEquals(code, parsed.code)
+        assertTrue(parsed.secret.contentEquals(secret))
+        assertFalse(isInvitationLink("anonymchat-v2:abc"))
+        assertThrows(IllegalArgumentException::class.java) { parseLink("https://relay.example/j/$code") }
+        assertThrows(IllegalArgumentException::class.java) { parseLink("http://relay.example/j/$code#${encodeBase64(secret)}") }
+    }
 }

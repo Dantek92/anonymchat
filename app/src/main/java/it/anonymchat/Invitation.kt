@@ -83,3 +83,24 @@ internal class Invitation(
 }
 
 internal class InvitationExpiredException : IllegalArgumentException()
+
+private val LINK = Regex("^(https?://[^/?#]+)/j/([A-Za-z0-9_-]{22})#([A-Za-z0-9_-]{43})$", RegexOption.IGNORE_CASE)
+
+internal class InvitationLink(val endpoint: String, val code: String, val secret: ByteArray)
+
+internal fun isInvitationLink(value: String): Boolean =
+    Regex("^https?://[^/?#]+/j/[A-Za-z0-9_-]{22}#", RegexOption.IGNORE_CASE).containsMatchIn(value.trim())
+
+/** The relay picks the code; the secret rides in the #fragment, which is never sent to the server. */
+internal fun encodeLink(endpoint: String, code: String, secret: ByteArray): String {
+    require(Regex("^[A-Za-z0-9_-]{22}$").matches(code) && secret.size == 32)
+    return "${httpsEndpoint(endpoint)}/j/$code#${encodeBase64(secret)}"
+}
+
+internal fun parseLink(value: String): InvitationLink {
+    require(value.length <= 400)
+    val match = requireNotNull(LINK.matchEntire(value.trim()))
+    val secret = decodeBase64(match.groupValues[3])
+    require(secret.size == 32)
+    return InvitationLink(httpsEndpoint(match.groupValues[1]), match.groupValues[2], secret)
+}

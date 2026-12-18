@@ -20,6 +20,7 @@ internal data class ChatMessage(val text: String, val outgoing: Boolean)
 internal data class ChatState(
     val phase: ChatPhase,
     val invite: String? = null,
+    val link: String? = null,
     val messages: List<ChatMessage> = emptyList(),
     val status: String? = null,
     val sending: Boolean = false
@@ -34,6 +35,7 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
     private var roomJob: Job? = null
     private var sendJob: Job? = null
     private var expiryJob: Job? = null
+    private var linkJob: Job? = null
 
     fun create(endpoint: String, tor: Boolean = false) {
         if (state.phase != ChatPhase.HOME) return
@@ -52,6 +54,10 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
 
     fun join(invite: String, tor: Boolean = false) {
         if (state.phase != ChatPhase.HOME) return
+        if (isInvitationLink(invite)) {
+            joinLink(invite, tor)
+            return
+        }
         val invitation = try {
             Invitation.parse(invite, System.currentTimeMillis())
         } catch (_: InvitationExpiredException) {
@@ -64,12 +70,56 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
         start(invitation, SecureSession.Role.GUEST, tor)
     }
 
+    private fun joinLink(value: String, tor: Boolean) {
+        val link = try {
+            parseLink(value)
+        } catch (_: Exception) {
+            publish(ChatState(ChatPhase.HOME, status = "Questo link non è un invito AnonymChat valido."))
+            return
+        }
+        val viaTor = tor || isOnionEndpoint(link.endpoint)
+        publish(ChatState(
+            ChatPhase.CONNECTING,
+            status = if (viaTor) "Apertura del link tramite Tor…" else "Apertura del link…"
+        ))
+        linkJob = scope.launch {
+            val invitation = try {
+                var resolved: ResolvedLink? = null
+                retryRelay { resolved = resolveLink(link.endpoint, link.code, viaTor) }
+                val details = checkNotNull(resolved)
+                // Re-encode and parse, so a link passes exactly the same checks as a QR code, expiry included.
+                Invitation.parse(
+                    Invitation(link.endpoint, details.room, details.guestToken, link.secret, details.issuedAt).encode(),
+                    System.currentTimeMillis()
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: InvitationExpiredException) {
+                publish(ChatState(ChatPhase.HOME, status = EXPIRED))
+                return@launch
+            } catch (error: RelayHttpException) {
+                publish(ChatState(ChatPhase.HOME, status = if (error.status == 404) LINK_USED else errorMessage(error)))
+                return@launch
+            } catch (error: Exception) {
+                publish(ChatState(ChatPhase.HOME, status = errorMessage(error)))
+                return@launch
+            } finally {
+                link.secret.fill(0)
+            }
+            linkJob = null
+            state = ChatState(ChatPhase.HOME)
+            start(invitation, SecureSession.Role.GUEST, viaTor)
+        }
+    }
+
     private fun start(invitation: Invitation, role: SecureSession.Role, tor: Boolean) {
         val creator = role == SecureSession.Role.CREATOR
         // An onion relay is reachable only through Tor, so the choice is made for the user.
         val viaTor = tor || isOnionEndpoint(invitation.endpoint)
         val token = if (creator) encodeBase64(randomBytes(32)) else invitation.guestToken
         val qr = if (creator) invitation.encode() else null
+        // The link secret must be copied before the invitation secret is wiped below.
+        val linkSecret = if (creator) invitation.secret.copyOf() else null
         val crypto = try {
             SecureSession(role, decodeBase64(invitation.room), invitation.secret)
         } catch (_: GeneralSecurityException) {
@@ -95,9 +145,25 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
                 }
                 session.opened = true
                 if (!creator) post(session, crypto.startHandshake())
+                val link = linkSecret?.let { secret ->
+                    try {
+                        val code = withContext(Dispatchers.IO) {
+                            session.relay.createLink(invitation.guestToken, invitation.issuedAt)
+                        }
+                        encodeLink(invitation.endpoint, code, secret)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // Relays without link support still work with the QR code.
+                        null
+                    } finally {
+                        secret.fill(0)
+                    }
+                }
                 publish(ChatState(
                     ChatPhase.WAITING,
                     invite = qr,
+                    link = link,
                     status = if (creator) null else "Verifica della connessione cifrata…"
                 ))
                 receive(session)
@@ -212,6 +278,8 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
         val startup = roomJob
         room = null
         startup?.cancel()
+        linkJob?.cancel()
+        linkJob = null
         sendJob?.cancel()
         expiryJob?.cancel()
         roomJob = null
@@ -239,6 +307,7 @@ internal class ChatController(private val onState: (ChatState) -> Unit) {
 
     private companion object {
         const val EXPIRED = "L’invito è scaduto. Crea un nuovo QR."
+        const val LINK_USED = "Il link è scaduto o è già stato usato. Chiedi un nuovo invito."
         const val RECONNECTING = "Connessione interrotta. Riconnessione…"
     }
 }

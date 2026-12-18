@@ -148,3 +148,30 @@ test('expires unclaimed invites and joined rooms, and validates request limits',
   time = 135;
   assert.equal((await call('POST', path, second.creatorToken, newMessage())).status, 404);
 });
+
+test('generates one-shot invitation links that never carry the encryption secret', async (t) => {
+  const { server, call } = await startRelay(t);
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const invitation = newRoom();
+  const { room, creatorToken, guestToken } = invitation;
+  const issuedAt = 1_700_000_000_000;
+  assert.equal((await call('POST', '', undefined, invitation)).status, 201);
+
+  assert.equal((await call('POST', `/${room}/link`, guestToken, { guestToken, issuedAt })).status, 404);
+  assert.equal((await call('POST', `/${room}/link`, creatorToken, { guestToken: randomToken(), issuedAt })).status, 400);
+  const created = await call('POST', `/${room}/link`, creatorToken, { guestToken, issuedAt });
+  assert.equal(created.status, 200);
+  assert.match(created.body.link, /^[A-Za-z0-9_-]{22}$/);
+  assert.deepEqual(await call('POST', `/${room}/link`, creatorToken, { guestToken, issuedAt }), created);
+
+  const resolved = await fetch(`${origin}/v1/links/${created.body.link}`);
+  assert.deepEqual(await resolved.json(), { room, guestToken, issuedAt });
+  const page = await fetch(`${origin}/j/${created.body.link}`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /AnonymChat/);
+
+  assert.equal((await fetch(`${origin}/v1/links/${randomToken(16)}`)).status, 404);
+  assert.equal((await call('POST', `/${room}/join`, guestToken, {})).status, 200);
+  assert.equal((await fetch(`${origin}/v1/links/${created.body.link}`)).status, 404, 'a used link stops working');
+  assert.equal((await call('POST', `/${room}/link`, creatorToken, { guestToken, issuedAt })).status, 409);
+});

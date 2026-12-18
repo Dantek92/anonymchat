@@ -146,6 +146,9 @@
       byId('pairing-progress-label').textContent = state.status || (verifying ? 'Verifica delle chiavi…' : 'Connessione al server…');
       showStatus(byId('pairing-status'), hasQr ? state.status : null);
       renderQr(hasQr ? state.invite : null);
+      const link = hasQr ? state.link : null;
+      byId('link-panel').hidden = !link;
+      byId('invite-link').textContent = link || '';
     }
     if (state.phase === 'active') {
       renderMessages(state.messages);
@@ -211,7 +214,8 @@
 
   async function joinInvitation(invite) {
     if (joining || state.phase !== 'home' || !dialogs.scan.open) return;
-    if (typeof invite !== 'string' || invite.length > 560 || !invite.startsWith('anonymchat-v2:')) {
+    const link = typeof invite === 'string' && /^https?:\/\/[^/?#]+\/j\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{43}$/i.test(invite);
+    if (typeof invite !== 'string' || invite.length > 560 || !(link || invite.startsWith('anonymchat-v2:'))) {
       showStatus(byId('scan-status'), 'Questo codice non è un invito AnonymChat valido.', true);
       return;
     }
@@ -332,6 +336,15 @@
   });
 
   byId('guide-button').addEventListener('click', () => openDialog(dialogs.guide));
+  byId('copy-link-button').addEventListener('click', async () => {
+    try {
+      await api.copyLink();
+      byId('copy-link-button').textContent = 'Copiato';
+      setTimeout(() => { byId('copy-link-button').textContent = 'Copia link'; }, 2000);
+    } catch {
+      byId('copy-link-button').textContent = 'Riprova';
+    }
+  });
 
   byId('scan-button').addEventListener('click', () => {
     showStatus(byId('scan-status'), null);

@@ -197,7 +197,13 @@ app.whenReady().then(async () => {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  let copiedLink = null;
   controller = new ChatController((state) => {
+    // Once the chat starts, or ends, a copied link is useless: take it out of the clipboard.
+    if (copiedLink && state.phase !== 'waiting') {
+      forgetClipboard(copiedLink);
+      copiedLink = null;
+    }
     if (!window.isDestroyed()) window.webContents.send('chat:state', state);
   });
 
@@ -210,6 +216,12 @@ app.whenReady().then(async () => {
   });
   handle('chat:send', (text) => controller.send(validString(text, 1200)));
   handle('chat:close', () => { controller.close(); });
+  handle('chat:copy-link', () => {
+    const { phase, link } = controller.getState();
+    if (phase !== 'waiting' || !link) throw new Error('Nessun link da copiare.');
+    clipboard.writeText(link);
+    copiedLink = link;
+  });
   handle('chat:read-qr-image', readQrImage);
 
   window.on('close', (event) => {

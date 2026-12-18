@@ -1,4 +1,4 @@
-const { createHash, timingSafeEqual } = require('node:crypto');
+const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
@@ -7,7 +7,17 @@ const MAX_BODY_BYTES = 9_000;
 const MAX_PAYLOAD_LENGTH = 8_192;
 const URL_SAFE = /^[A-Za-z0-9_-]+$/;
 const MESSAGE_ID = /^[A-Za-z0-9_-]{12,64}$/;
-const ROOM_PATH = /^\/v1\/rooms\/([A-Za-z0-9_-]{22})(?:\/(join|messages))?$/;
+const ROOM_PATH = /^\/v1\/rooms\/([A-Za-z0-9_-]{22})(?:\/(join|messages|link))?$/;
+const LINK_PATH = /^\/v1\/links\/([A-Za-z0-9_-]{22})$/;
+const LINK_PAGE = /^\/j\/([A-Za-z0-9_-]{22})$/;
+const LINK_HTML = `<!doctype html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Invito AnonymChat</title></head>
+<body style="font-family:sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.5">
+<h1>Invito AnonymChat</h1>
+<p>Questo è un invito a una chat privata. Apri l’app AnonymChat, scegli <b>Apri un link</b> o <b>Incolla un invito</b> e incolla l’indirizzo completo di questa pagina.</p>
+<p>L’invito funziona una sola volta e scade dopo pochi minuti. La chiave di cifratura si trova dopo il simbolo # e non viene mai inviata al server.</p>
+</body></html>`;
 
 class RequestError extends Error {
   constructor(status, code) {
@@ -93,6 +103,7 @@ function createRelay({
   maxSent = 2_048,
 } = {}) {
   const rooms = new Map();
+  const links = new Map();
 
   function finishPoll(inbox, status, body) {
     const poll = inbox.poll;
@@ -105,6 +116,7 @@ function createRelay({
 
   function removeRoom(roomId, room) {
     rooms.delete(roomId);
+    if (room.link) links.delete(room.link.code);
     for (const inbox of Object.values(room.inboxes)) {
       finishPoll(inbox, 404, { error: 'room_unavailable' });
     }
@@ -149,6 +161,7 @@ function createRelay({
       joined: false,
       expiresAt: now() + invitationTtlMs,
       sequence: 0,
+      link: null,
       inboxes: { creator: mailbox(), guest: mailbox() },
     });
     reply(response, 201, { ok: true });
@@ -162,8 +175,40 @@ function createRelay({
     if (!room.joined) {
       room.joined = true;
       room.expiresAt = now() + chatTtlMs;
+      // A link opens one chat only: once the guest is in, it stops resolving.
+      if (room.link) links.delete(room.link.code);
+      room.link = null;
     }
     reply(response, 200, { ok: true });
+  }
+
+  /**
+   * The creator asks the relay for a short invitation link. The relay learns only what it already
+   * knows (room and guest token). The encryption secret stays in the link fragment, which browsers
+   * and apps never send to the server.
+   */
+  async function createLink(request, response, roomId) {
+    const { guestToken, issuedAt } = await readJson(request);
+    const room = currentRoom(roomId);
+    if (!room || identify(request, room) !== 'creator') throw new RequestError(404, 'room_unavailable');
+    if (room.joined) throw new RequestError(409, 'guest_already_joined');
+    if (!isBase64url(guestToken, 43, 32) || !timingSafeEqual(hash(guestToken), room.guestHash)
+      || !Number.isSafeInteger(issuedAt) || issuedAt < 0) {
+      throw new RequestError(400, 'invalid_link');
+    }
+    if (!room.link) {
+      const code = randomBytes(16).toString('base64url');
+      room.link = { code, roomId, guestToken, issuedAt };
+      links.set(code, room.link);
+    }
+    reply(response, 200, { link: room.link.code });
+  }
+
+  function resolveLink(response, code) {
+    const link = links.get(code);
+    const room = link && currentRoom(link.roomId);
+    if (!room || room.joined || room.link !== link) throw new RequestError(404, 'link_unavailable');
+    reply(response, 200, { room: link.roomId, guestToken: link.guestToken, issuedAt: link.issuedAt });
   }
 
   async function sendMessage(request, response, roomId) {
@@ -233,6 +278,24 @@ function createRelay({
         await createRoom(request, response);
         return;
       }
+      const linkMatch = LINK_PATH.exec(url.pathname);
+      if (request.method === 'GET' && linkMatch) {
+        resolveLink(response, linkMatch[1]);
+        return;
+      }
+      if (request.method === 'GET' && LINK_PAGE.test(url.pathname)) {
+        if (!response.writableEnded) {
+          response.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+            'Referrer-Policy': 'no-referrer',
+            'X-Content-Type-Options': 'nosniff',
+          });
+          response.end(LINK_HTML);
+        }
+        return;
+      }
 
       const match = ROOM_PATH.exec(url.pathname);
       if (match) {
@@ -243,6 +306,10 @@ function createRelay({
         }
         if (request.method === 'POST' && action === 'messages') {
           await sendMessage(request, response, roomId);
+          return;
+        }
+        if (request.method === 'POST' && action === 'link') {
+          await createLink(request, response, roomId);
           return;
         }
 

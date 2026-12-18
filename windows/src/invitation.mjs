@@ -107,3 +107,23 @@ export function parseInvitation(value, now = Date.now()) {
     issuedAt,
   };
 }
+
+const LINK_CODE = /^[A-Za-z0-9_-]{22}$/;
+
+/** A shareable link: the relay picks the code, the secret rides in the #fragment and never reaches it. */
+export function encodeLink(endpoint, code, secret) {
+  if (typeof code !== 'string' || !LINK_CODE.test(code)) throw new TypeError('Link non valido.');
+  if (!Buffer.isBuffer(secret) || secret.length !== 32) throw new TypeError('Segreto dell’invito non valido.');
+  return `${normalizeEndpoint(endpoint)}/j/${code}#${secret.toString('base64url')}`;
+}
+
+export function isInvitationLink(value) {
+  return typeof value === 'string' && /^https?:\/\/[^/?#]+\/j\/[A-Za-z0-9_-]{22}#/i.test(value.trim());
+}
+
+export function parseLink(value) {
+  if (typeof value !== 'string' || value.length > 400) throw new TypeError('Link non valido.');
+  const match = /^(https?:\/\/[^/?#]+)\/j\/([A-Za-z0-9_-]{22})#([A-Za-z0-9_-]{43})$/i.exec(value.trim());
+  if (!match) throw new TypeError('Link non valido.');
+  return { endpoint: normalizeEndpoint(match[1]), code: match[2], secret: decodeBase64url(match[3], 32) };
+}
